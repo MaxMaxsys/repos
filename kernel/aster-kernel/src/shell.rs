@@ -96,6 +96,24 @@ fn split_arg2(arg: &str) -> Option<(&str, &str)> {
     }
 }
 
+/// Запустить пользовательскую оболочку aster-sh (ring 3) и привязать её
+/// TTY к окну Терминала. Возвращает id задачи или текст ошибки.
+pub fn start_user_shell() -> Result<u32, &'static str> {
+    match fs::load_program("/bin/sh") {
+        Ok(payload) => match sched::spawn_user("sh", &payload) {
+            Some(id) => {
+                crate::ui::attach_user_shell(id);
+                let mut d = String::new();
+                let _ = writeln!(d, "K: user shell spawned id={}", id);
+                debugcon(&d);
+                Ok(id)
+            }
+            None => Err("не удалось создать процесс ring 3"),
+        },
+        Err(_) => Err("/bin/sh не загружен"),
+    }
+}
+
 pub fn execute(cmd: &str, info: &'static BootInfo, out: &mut dyn Out) {
     let mut dbg = String::new();
     let _ = writeln!(dbg, "K> {}", cmd);
@@ -410,17 +428,9 @@ pub fn execute(cmd: &str, info: &'static BootInfo, out: &mut dyn Out) {
             } else if crate::ui::user_shell_running() {
                 emit(out, "sh: пользовательская оболочка уже запущена");
             } else {
-                match fs::load_program("/bin/sh") {
-                    Ok(payload) => match sched::spawn_user("sh", &payload) {
-                        Some(id) => {
-                            crate::ui::attach_user_shell(id);
-                            let mut d = String::new();
-                            let _ = writeln!(d, "K: user shell spawned id={}", id);
-                            debugcon(&d);
-                        }
-                        None => emit(out, "sh: не удалось создать процесс ring 3"),
-                    },
-                    Err(e) => emit(out, &format!("sh: /bin/sh: {}", e)),
+                match start_user_shell() {
+                    Ok(_) => {}
+                    Err(e) => emit(out, &format!("sh: {}", e)),
                 }
             }
         }

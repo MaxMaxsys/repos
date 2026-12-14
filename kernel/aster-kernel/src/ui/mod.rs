@@ -14,6 +14,7 @@ use alloc::vec::Vec;
 use apps::*;
 use aster_boot_info::BootInfo;
 use aster_console::debugcon;
+use aster_fs::Cred;
 use core::fmt::Write as _;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
@@ -128,6 +129,57 @@ impl Drag {
     }
 }
 
+pub const ANIM_OPEN_TICKS: u64 = 34;
+pub const ANIM_CLOSE_TICKS: u64 = 26;
+
+#[derive(Clone, Copy)]
+pub struct Oobe {
+    pub step: u8,
+    pub choice: u8,
+}
+
+#[derive(Clone, Copy)]
+pub struct WinAnim {
+    pub open_start: u64,
+    pub open_active: bool,
+    pub close_start: u64,
+    pub close_active: bool,
+}
+
+const NO_ANIM: WinAnim = WinAnim {
+    open_start: 0,
+    open_active: false,
+    close_start: 0,
+    close_active: false,
+};
+
+fn ease_out(f: i64) -> i64 {
+    let inv = 1000 - f.clamp(0, 1000);
+    1000 - inv * inv / 1000
+}
+
+fn read_startup_config() -> (bool, Theme, bool) {
+    let mut exists = false;
+    let mut theme = Theme::Dark;
+    let mut demo_off = false;
+    if let Some(Ok(bytes)) = crate::fs::with(|fs| fs.read_file("/etc/oobe.done", Cred::ROOT)) {
+        exists = true;
+        let text = String::from_utf8_lossy(&bytes);
+        for line in text.lines() {
+            let line = line.trim();
+            if let Some(v) = line.strip_prefix("theme=") {
+                if let Some(t) = Theme::from_name(v) {
+                    theme = t;
+                }
+            }
+            if line == "demo=off" {
+                demo_off = true;
+            }
+        }
+    }
+    (exists, theme, demo_off)
+}
+
 pub struct Ui {
     pub wins: Vec<Win>,
     pub z: Vec<AppKind>,
@@ -137,9 +189,13 @@ pub struct Ui {
     pub files: FilesApp,
     pub notes: NotesApp,
     pub calc: CalcApp,
-    pub dark: bool,
+    pub theme: Theme,
     pub accent: Accent,
     pub tick: u64,
+    pub cpu_pct: u32,
+    pub oobe: Option<Oobe>,
+    pub anims: [WinAnim; 5],
+    pub demo_off: bool,
     drag: Option<Drag>,
     last_mouse: (i32, i32),
     last_click_kind: Option<AppKind>,
@@ -162,6 +218,7 @@ fn inside(x: i32, y: i32, r: (i32, i32, i32, i32)) -> bool {
 
 impl Ui {
     fn new() -> Self {
+        let (oobe_done, theme, demo_off) = read_startup_config();
         let mut wins = Vec::new();
         for kind in APP_ORDER {
             let (x, y, w, h) = kind.default_rect();
@@ -184,6 +241,11 @@ impl Ui {
             AppKind::About,
             AppKind::Terminal,
         ];
+        let oobe = if oobe_done {
+            None
+        } else {
+            Some(Oobe { step: 0, choice: 0 })
+        };
         Ui {
             wins,
             z,
@@ -193,13 +255,277 @@ impl Ui {
             files: FilesApp::new(),
             notes: NotesApp::new(),
             calc: CalcApp::new(),
-            dark: false,
-            accent: Accent::Blue,
+            theme,
+            accent: Accent::Purple,
             tick: 0,
+            cpu_pct: 0,
+            oobe,
+            anims: [NO_ANIM; 5],
+            demo_off,
             drag: None,
             last_mouse: (-1, -1),
             last_click_kind: None,
             last_click_tick: 0,
+        }
+    }
+
+    fn set_theme(&mut self, theme: Theme) {
+        self.theme = theme;
+        let mut d = String::new();
+        let _ = writeln!(d, "K: ui theme={}", theme.name());
+        debugcon(&d);
+    }
+
+    fn write_oobe_done(&self) {
+        let content = alloc::format!("theme={}\n", self.theme.name());
+        match crate::fs::with(|fs| fs.write_file("/etc/oobe.done", content.as_bytes(), Cred::ROOT)) {
+            Some(Ok(())) => debugcon("K: ui oobe saved path=/etc/oobe.done\n"),
+            Some(Err(e)) => {
+                let mut d = String::new();
+                let _ = writeln!(d, "K: ui oobe save error={}", e.message());
+                debugcon(&d);
+            }
+            None => debugcon("K: ui oobe save error=no fs\n"),
+        }
+    }
+
+    /// Сценарий «Демо»: Терминал с aster-sh и выполненной `ls /docs`
+    /// плюс «Файлы», открытые в /docs.
+    pub fn start_demo(&mut self, focus: Option<AppKind>) {
+        debugcon("K: ui demo start\n");
+        if let Some(w) = self.win_mut(AppKind::Terminal) {
+            w.maximized = false;
+            w.x = 36;
+            w.y = 64;
+            w.w = 520;
+            w.h = 430;
+        }
+        if let Some(w) = self.win_mut(AppKind::Files) {
+            w.maximized = false;
+            w.x = 584;
+            w.y = 88;
+            w.w = 404;
+            w.h = 420;
+        }
+        self.term.lines.clear();
+        self.term.tty_partial.clear();
+        self.term.input.clear();
+        self.term.cursor = 0;
+        self.term.scroll = 0;
+        self.term.rev = self.term.rev.wrapping_add(1);
+        if !user_shell_running() {
+            if let Err(e) = crate::shell::start_user_shell() {
+                let mut d = String::new();
+                let _ = writeln!(d, "K: ui demo shell error={}", e);
+                debugcon(&d);
+            }
+        } else {
+            TTY_IN.lock().clear();
+        }
+        for b in b"ls /docs\n" {
+            tty_push_in(*b);
+        }
+        self.files.path = String::from("/docs");
+        self.files.selected = 0;
+        self.files.scroll = 0;
+        self.open_app(AppKind::Files);
+        self.open_app(AppKind::Terminal);
+        if focus == Some(AppKind::Files) {
+            self.bring_front(AppKind::Files);
+        }
+    }
+
+    fn oobe_step(&mut self, step: u8) {
+        if let Some(o) = &mut self.oobe {
+            o.step = step;
+        }
+        let mut d = String::new();
+        let _ = writeln!(d, "K: ui oobe step={}", step + 1);
+        debugcon(&d);
+    }
+
+    fn oobe_finish(&mut self, choice: u8) {
+        let theme = self.theme;
+        self.write_oobe_done();
+        self.oobe = None;
+        let mut d = String::new();
+        let _ = writeln!(d, "K: ui oobe done theme={}", theme.name());
+        debugcon(&d);
+        let focus = if choice == 1 { Some(AppKind::Files) } else { Some(AppKind::Terminal) };
+        self.start_demo(focus);
+    }
+
+    fn oobe_click(&mut self, x: i32, y: i32) {
+        let (w, h) = (self.screen_w(), self.screen_h());
+        let step = self.oobe.map(|o| o.step).unwrap_or(0);
+        match step {
+            0 => {
+                if inside(x, y, oobe_next_rect(w, h)) {
+                    self.oobe_step(1);
+                }
+            }
+            1 => {
+                let mut picked = false;
+                for i in 0..3usize {
+                    if inside(x, y, oobe_theme_rect(w, h, i)) {
+                        self.set_theme(OOBE_THEMES[i]);
+                        picked = true;
+                        break;
+                    }
+                }
+                if picked {
+                    return;
+                }
+                if inside(x, y, oobe_back_rect(w, h)) {
+                    self.oobe_step(0);
+                } else if inside(x, y, oobe_next_rect(w, h)) {
+                    self.oobe_step(2);
+                }
+            }
+            _ => {
+                for i in 0..2usize {
+                    if inside(x, y, oobe_choice_rect(w, h, i)) {
+                        self.oobe_finish(i as u8);
+                        return;
+                    }
+                }
+                if inside(x, y, oobe_back_rect(w, h)) {
+                    self.oobe_step(1);
+                } else if inside(x, y, oobe_next_rect(w, h)) {
+                    let choice = self.oobe.map(|o| o.choice).unwrap_or(0);
+                    self.oobe_finish(choice);
+                }
+            }
+        }
+    }
+
+    fn oobe_key(&mut self, ch: u8) {
+        let step = self.oobe.map(|o| o.step).unwrap_or(0);
+        match step {
+            0 => {
+                if ch == b'\n' || ch == b' ' {
+                    self.oobe_step(1);
+                }
+            }
+            1 => {
+                if ch == b'\n' || ch == b' ' {
+                    self.oobe_step(2);
+                } else if ch == keyboard::KEY_LEFT || ch == keyboard::KEY_RIGHT {
+                    let cur = OOBE_THEMES.iter().position(|t| *t == self.theme).unwrap_or(1);
+                    let next = if ch == keyboard::KEY_LEFT { (cur + 2) % 3 } else { (cur + 1) % 3 };
+                    self.set_theme(OOBE_THEMES[next]);
+                } else if ch == 0x08 || ch == keyboard::KEY_ESC {
+                    self.oobe_step(0);
+                }
+            }
+            _ => {
+                if ch == b'\n' || ch == b' ' {
+                    let choice = self.oobe.map(|o| o.choice).unwrap_or(0);
+                    self.oobe_finish(choice);
+                } else if ch == keyboard::KEY_LEFT || ch == keyboard::KEY_RIGHT {
+                    if let Some(o) = &mut self.oobe {
+                        o.choice ^= 1;
+                    }
+                } else if ch == 0x08 || ch == keyboard::KEY_ESC {
+                    self.oobe_step(1);
+                }
+            }
+        }
+    }
+
+    pub fn open_scale(&self, kind: AppKind, now: u64) -> i32 {
+        let a = self.anims[kind_index(kind)];
+        let visible = self.win(kind).map(|w| w.visible).unwrap_or(false);
+        if visible && a.open_active {
+            let el = now.saturating_sub(a.open_start);
+            if el >= ANIM_OPEN_TICKS {
+                1000
+            } else {
+                let f = (el * 1000 / ANIM_OPEN_TICKS) as i64;
+                920 + (80 * ease_out(f) / 1000) as i32
+            }
+        } else if !visible && a.close_active {
+            let el = now.saturating_sub(a.close_start);
+            if el >= ANIM_CLOSE_TICKS {
+                1000
+            } else {
+                let f = (el * 1000 / ANIM_CLOSE_TICKS) as i64;
+                1000 - (100 * ease_out(f) / 1000) as i32
+            }
+        } else {
+            1000
+        }
+    }
+
+    pub fn is_closing(&self, kind: AppKind) -> bool {
+        !self.win(kind).map(|w| w.visible).unwrap_or(false) && self.anims[kind_index(kind)].close_active
+    }
+
+    pub fn animating(&self, now: u64) -> bool {
+        for i in 0..5usize {
+            let kind = APP_ORDER[i];
+            let visible = self.win(kind).map(|w| w.visible).unwrap_or(false);
+            let a = self.anims[i];
+            if visible && a.open_active && now < a.open_start + ANIM_OPEN_TICKS {
+                return true;
+            }
+            if a.close_active && now < a.close_start + ANIM_CLOSE_TICKS {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn anim_rects(&self, _now: u64) -> Vec<(i32, i32, i32, i32)> {
+        let mut out = Vec::new();
+        for i in 0..5usize {
+            let kind = APP_ORDER[i];
+            let visible = self.win(kind).map(|w| w.visible).unwrap_or(false);
+            let a = self.anims[i];
+            if (visible && a.open_active) || a.close_active {
+                if let Some(r) = self.win_area_rect(kind) {
+                    out.push(r);
+                }
+            }
+        }
+        out
+    }
+
+    pub fn advance_anims(&mut self, now: u64) -> Vec<(i32, i32, i32, i32)> {
+        let mut out = Vec::new();
+        for i in 0..5usize {
+            let kind = APP_ORDER[i];
+            let visible = self.win(kind).map(|w| w.visible).unwrap_or(false);
+            if self.anims[i].open_active
+                && (!visible || now >= self.anims[i].open_start + ANIM_OPEN_TICKS)
+            {
+                self.anims[i].open_active = false;
+                if let Some(r) = self.win_area_rect(kind) {
+                    out.push(r);
+                }
+            }
+            if self.anims[i].close_active && now >= self.anims[i].close_start + ANIM_CLOSE_TICKS
+            {
+                self.anims[i].close_active = false;
+                if let Some(r) = self.win_area_rect(kind) {
+                    out.push(r);
+                }
+            }
+        }
+        out
+    }
+
+    pub fn win_area_rect(&self, kind: AppKind) -> Option<(i32, i32, i32, i32)> {
+        let w = self.win(kind)?;
+        let (sw, sh) = (self.screen_w(), self.screen_h());
+        let x0 = (w.x - 2).max(0);
+        let y0 = (w.y - 2).max(0);
+        let x1 = (w.x + w.w + 8).min(sw);
+        let y1 = (w.y + w.h + 8).min(sh);
+        if x1 > x0 && y1 > y0 {
+            Some((x0, y0, x1 - x0, y1 - y0))
+        } else {
+            None
         }
     }
 
@@ -250,8 +576,15 @@ impl Ui {
     }
 
     fn open_app(&mut self, kind: AppKind) {
+        let was_visible = self.win(kind).map(|w| w.visible).unwrap_or(false);
         if let Some(w) = self.win_mut(kind) {
             w.visible = true;
+        }
+        let idx = kind_index(kind);
+        if !was_visible {
+            self.anims[idx].open_active = true;
+            self.anims[idx].open_start = pit::ticks();
+            self.anims[idx].close_active = false;
         }
         self.bring_front(kind);
         if kind == AppKind::Files {
@@ -263,8 +596,15 @@ impl Ui {
     }
 
     fn close_app(&mut self, kind: AppKind) {
+        let was_visible = self.win(kind).map(|w| w.visible).unwrap_or(false);
         if let Some(w) = self.win_mut(kind) {
             w.visible = false;
+        }
+        let idx = kind_index(kind);
+        if was_visible {
+            self.anims[idx].close_active = true;
+            self.anims[idx].close_start = pit::ticks();
+            self.anims[idx].open_active = false;
         }
         if self.drag.map(|d| d.kind()) == Some(kind) {
             self.drag = None;
@@ -284,6 +624,8 @@ impl Ui {
         if let Some(w) = self.win_mut(kind) {
             w.visible = false;
         }
+        let idx = kind_index(kind);
+        self.anims[idx].open_active = false;
         if self.drag.map(|d| d.kind()) == Some(kind) {
             self.drag = None;
         }
@@ -314,6 +656,12 @@ impl Ui {
 
     fn on_mouse(&mut self, ev: mouse::MouseEvent, info: &'static BootInfo) {
         let (x, y) = (ev.x, ev.y);
+        if self.oobe.is_some() {
+            if ev.pressed {
+                self.oobe_click(x, y);
+            }
+            return;
+        }
         if !ev.pressed {
             if let Some(d) = self.drag.take() {
                 let kind = d.kind();
@@ -350,6 +698,12 @@ impl Ui {
         self.last_click_kind = None;
         // 1. Меню приложений поверх всего
         if self.launcher {
+            if inside(x, y, launcher_demo_rect(self.screen_w(), self.screen_h())) {
+                self.launcher = false;
+                debugcon("K: ui launcher close\n");
+                self.start_demo(Some(AppKind::Terminal));
+                return;
+            }
             for (i, kind) in APP_ORDER.iter().enumerate() {
                 let r = launcher_card(self.screen_w(), self.screen_h(), i);
                 if inside(x, y, r) {
@@ -486,12 +840,10 @@ impl Ui {
                 }
                 AppKind::About => {
                     if inside(x, y, about_theme_rect(cx, cy)) {
-                        self.dark = !self.dark;
-                        let mut d = String::new();
-                        let _ = writeln!(d, "K: ui theme={}", if self.dark { "dark" } else { "light" });
-                        debugcon(&d);
+                        let next = self.theme.next();
+                        self.set_theme(next);
                     } else {
-                        for i in 0..3usize {
+                        for i in 0..4usize {
                             if inside(x, y, about_swatch_rect(cx, cy, i)) {
                                 self.accent = ACCENTS[i];
                                 let mut d = String::new();
@@ -507,6 +859,10 @@ impl Ui {
     }
 
     fn on_key(&mut self, ch: u8, info: &'static BootInfo) {
+        if self.oobe.is_some() {
+            self.oobe_key(ch);
+            return;
+        }
         if self.launcher {
             if ch == keyboard::KEY_ESC {
                 self.launcher = false;
@@ -602,6 +958,10 @@ impl Ui {
             out.push((panel.0 - 8, panel.1 - 8, panel.2 + 16, panel.3 + 12));
         }
         if self.launcher {
+            let dr = launcher_demo_rect(sw, sh);
+            if inside(old.0, old.1, dr) || inside(new.0, new.1, dr) {
+                out.push((dr.0 - 2, dr.1 - 2, dr.2 + 6, dr.3 + 6));
+            }
             for i in 0..5usize {
                 let c = launcher_card(sw, sh, i);
                 if inside(old.0, old.1, c) || inside(new.0, new.1, c) {
@@ -643,16 +1003,7 @@ impl Ui {
         if !w.visible {
             return None;
         }
-        let (sw, sh) = (self.screen_w(), self.screen_h());
-        let x0 = (w.x - 2).max(0);
-        let y0 = (w.y - 2).max(0);
-        let x1 = (w.x + w.w + 8).min(sw);
-        let y1 = (w.y + w.h + 8).min(sh);
-        if x1 > x0 && y1 > y0 {
-            Some((x0, y0, x1 - x0, y1 - y0))
-        } else {
-            None
-        }
+        self.win_area_rect(kind)
     }
 }
 
@@ -706,8 +1057,15 @@ fn hash_ui(ui: &Ui) -> UiHashes {
         None => h_mix(&mut g, 0),
     }
     h_mix(&mut g, ui.launcher as u64);
-    h_mix(&mut g, ui.dark as u64);
+    h_str(&mut g, ui.theme.name());
     h_str(&mut g, ui.accent.name());
+    match &ui.oobe {
+        Some(o) => {
+            h_mix(&mut g, 100 + o.step as u64);
+            h_mix(&mut g, o.choice as u64);
+        }
+        None => h_mix(&mut g, 0),
+    }
     for k in &ui.z {
         h_mix(&mut g, (kind_index(*k) + 10) as u64);
     }
@@ -793,9 +1151,15 @@ pub fn run(info: &'static BootInfo) -> ! {
     ACTIVE.store(true, Ordering::Release);
     let mut ui = Ui::new();
     debugcon("K: ui ready\n");
+    if ui.oobe.is_some() {
+        debugcon("K: ui oobe start\n");
+    } else if !ui.demo_off {
+        ui.start_demo(None);
+    }
     let mut need_full = true;
     let mut rects: Vec<(i32, i32, i32, i32)> = Vec::new();
     let mut last_sec = 0u64;
+    let mut fps_count: u32 = 0;
     let mut tty_log: Vec<u8> = Vec::new();
     let mut cursor_drawn = (-1i32, -1i32);
     let mut drag_drawn: Option<(AppKind, (i32, i32, i32, i32))> = None;
@@ -821,6 +1185,11 @@ pub fn run(info: &'static BootInfo) -> ! {
     let shm_active = crate::shm::init();
 
     loop {
+        let t = pit::ticks();
+        ui.tick = t;
+        for r in ui.advance_anims(t) {
+            add_rect(&mut rects, r);
+        }
         // Поток TTY от aster-sh: в терминал и в debugcon (для тестов).
         // Дренируем до проверки завершения, чтобы не потерять последний вывод.
         let mut term_touch = false;
@@ -968,7 +1337,7 @@ pub fn run(info: &'static BootInfo) -> ! {
         }
         if keyboard::layout() != layout_before {
             let sw = ui.screen_w();
-            add_rect(&mut rects, (sw - 120, 0, 120, TOP_H));
+            add_rect(&mut rects, (sw - 240, 0, 240, TOP_H));
         }
         if let Some(keys_before) = keys_before {
             let keys_after = hash_ui(&ui);
@@ -1025,23 +1394,42 @@ pub fn run(info: &'static BootInfo) -> ! {
             }
         }
 
-        // Часы и индикатор раскладки в правой части верхней панели.
-        let t = pit::ticks();
-        ui.tick = t;
+        // Часы, раскладка и загрузка CPU в правой части верхней панели.
         let sec = t / pit::HZ;
         if sec != last_sec {
             last_sec = sec;
+            let pct = if fps_count <= 1 {
+                0
+            } else {
+                ((fps_count * 100 + 31) / 62).min(100)
+            };
+            ui.cpu_pct = pct;
+            fps_count = 0;
             let sw = ui.screen_w();
-            add_rect(&mut rects, (sw - 120, 0, 120, TOP_H));
+            add_rect(&mut rects, (sw - 240, 0, 240, TOP_H));
             if cursor_drawn.0 >= 0 {
                 add_rect(&mut rects, cursor_rect(cursor_drawn));
             }
+        }
+
+        // Анимации открытия/закрытия окон (визуальный слой).
+        if ui.animating(t) {
+            for r in ui.anim_rects(t) {
+                add_rect(&mut rects, r);
+            }
+            if cursor_drawn.0 >= 0 {
+                add_rect(&mut rects, cursor_rect(cursor_drawn));
+            }
+        }
+        if ui.oobe.is_some() && (need_full || !rects.is_empty()) {
+            need_full = true;
         }
 
         let cur = mouse::pos();
         let due = cursor_drawn.0 < 0 || t >= next_frame;
         if due && (need_full || !rects.is_empty()) {
             next_frame = (t / frame_ticks + 1) * frame_ticks;
+            fps_count = fps_count.saturating_add(1);
             let mut present_full = false;
             let mut present_list: Vec<(i32, i32, i32, i32)> = Vec::new();
             if need_full {

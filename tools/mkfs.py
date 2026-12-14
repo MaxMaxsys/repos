@@ -268,6 +268,21 @@ DEFAULT_DOCS = (
     "Права доступа хранятся в mode (rwxrwxrwx), владелец - uid/gid.\n"
 )
 DEFAULT_SECRET = "секрет: файл принадлежит uid 1000, права 0600\n"
+DEFAULT_GUIDE = (
+    "Добро пожаловать в Aster OS!\n"
+    "Это демо-каталог /docs: здесь лежат небольшие подсказки.\n"
+    "- Терминал: команда `sh` запускает aster-sh (ring 3), `help` - команды ядра.\n"
+    "- Файлы: стрелки выбирают строку, Enter открывает каталог или файл.\n"
+    "- Заметки: текст сохраняется кнопкой \"Сохранить\" в AsterFS.\n"
+    "- Меню в доке: кнопка \"Демо\" заново открывает этот сценарий.\n"
+)
+DEFAULT_SH_DOCS = (
+    "aster-sh - пользовательская оболочка Aster OS (ring 3, /bin/sh).\n"
+    "Команды: help, ls, cat, write, mkdir, rm, cd, pwd, clear, history,\n"
+    "run, echo, pid, ticks, uptime, exit.\n"
+    "Пример: write /docs/note.txt privet, затем cat /docs/note.txt.\n"
+    "Tab дополняет команды и пути, Up/Down листают историю.\n"
+)
 
 
 def main() -> int:
@@ -293,6 +308,12 @@ def main() -> int:
         data = Path(host).read_bytes() if host else b""
         ino = fs.add_file(vpath, data)
         print(f"mkfs: {vpath} ← {host} ({len(data)} Б, инод {ino})")
+    # Документация для демо-сценария (добавляется после пользовательских --file,
+    # чтобы не сдвигать иноды /bin/hello и /bin/sh).
+    for path, text in (("/docs/guide.txt", DEFAULT_GUIDE), ("/docs/aster-sh.txt", DEFAULT_SH_DOCS)):
+        data = text.encode("utf-8")
+        ino = fs.add_file(path, data)
+        print(f"mkfs: {path} ({len(data)} Б, инод {ino})")
 
     image = fs.build()
     assert len(image) == TOTAL_BLOCKS * SECTOR

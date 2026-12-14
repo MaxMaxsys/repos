@@ -19,31 +19,35 @@ pub struct Palette {
     pub pink: u32,
     pub yellow: u32,
     pub white: u32,
+    pub on_accent: u32,
 }
 
-pub fn palette(dark: bool, accent: Accent) -> Palette {
-    let accent_rgb = match (dark, accent) {
-        (false, Accent::Blue) => 0x3646E0,
-        (false, Accent::Pink) => 0xE0366B,
-        (false, Accent::Orange) => 0xE67A2A,
-        (true, Accent::Blue) => 0x6F7FFF,
-        (true, Accent::Pink) => 0xFF5C8A,
-        (true, Accent::Orange) => 0xFF9A4D,
+pub fn palette(theme: Theme, accent: Accent) -> Palette {
+    let accent_rgb = match (theme, accent) {
+        (Theme::Contrast, _) => 0xFFD400,
+        (Theme::Light, Accent::Blue) => 0x3646E0,
+        (Theme::Light, Accent::Pink) => 0xE0366B,
+        (Theme::Light, Accent::Orange) => 0xE67A2A,
+        (Theme::Light, Accent::Purple) => 0x5B43D6,
+        (Theme::Dark, Accent::Purple) => 0x7C5CFF,
+        (Theme::Dark, Accent::Blue) => 0x6F7FFF,
+        (Theme::Dark, Accent::Pink) => 0xFF5C8A,
+        (Theme::Dark, Accent::Orange) => 0xFF9A4D,
     };
-    if dark {
-        Palette {
-            paper: 0x14171F,
-            surface: 0x1C2230,
-            ink: 0xE9EDE3,
-            muted: 0x9AA3B2,
-            line: 0x303A4D,
+    match theme {
+        Theme::Dark => Palette {
+            paper: 0x0D0F17,
+            surface: 0x161A26,
+            ink: 0xECEFF7,
+            muted: 0x98A1B8,
+            line: 0x2A3145,
             accent: accent_rgb,
-            pink: 0xFF5C8A,
+            pink: 0xFF6B9A,
             yellow: 0xFFD866,
             white: 0xFFFFFF,
-        }
-    } else {
-        Palette {
+            on_accent: 0xFFFFFF,
+        },
+        Theme::Light => Palette {
             paper: 0xE8ECE2,
             surface: 0xFAFBF6,
             ink: 0x14171F,
@@ -53,7 +57,28 @@ pub fn palette(dark: bool, accent: Accent) -> Palette {
             pink: 0xE0366B,
             yellow: 0xF0C23C,
             white: 0xFFFFFF,
-        }
+            on_accent: 0xFFFFFF,
+        },
+        Theme::Contrast => Palette {
+            paper: 0x000000,
+            surface: 0x101010,
+            ink: 0xFFFFFF,
+            muted: 0xD6D6D6,
+            line: 0x5A5A5A,
+            accent: accent_rgb,
+            pink: 0xFF4D8D,
+            yellow: 0xFFFF00,
+            white: 0xFFFFFF,
+            on_accent: 0x111111,
+        },
+    }
+}
+
+fn theme_code(t: Theme) -> u8 {
+    match t {
+        Theme::Light => 0,
+        Theme::Dark => 1,
+        Theme::Contrast => 2,
     }
 }
 
@@ -73,6 +98,81 @@ fn stroke(x: i32, y: i32, w: i32, h: i32, t: i32, c: u32) {
         return;
     }
     fb::stroke_rect(x.max(0) as usize, y.max(0) as usize, w as usize, h as usize, t as usize, c);
+}
+
+fn fill_round_rect(x: i32, y: i32, w: i32, h: i32, r: i32, c: u32) {
+    if w <= 0 || h <= 0 {
+        return;
+    }
+    let r = r.min(w / 2).min(h / 2);
+    if r <= 0 {
+        fill(x, y, w, h, c);
+        return;
+    }
+    fill(x + r, y, w - 2 * r, h, c);
+    fill(x, y + r, w, h - 2 * r, c);
+    fb::fill_circle(x + r, y + r, r, c);
+    fb::fill_circle(x + w - r - 1, y + r, r, c);
+    fb::fill_circle(x + r, y + h - r - 1, r, c);
+    fb::fill_circle(x + w - r - 1, y + h - r - 1, r, c);
+}
+
+fn round_inset(dy: i32, h: i32, r: i32) -> i32 {
+    if r <= 0 {
+        return 0;
+    }
+    let d = if dy < r {
+        dy
+    } else if dy >= h - r {
+        h - 1 - dy
+    } else {
+        return 0;
+    };
+    let r4 = 4 * r * r;
+    let ay = 2 * r - 2 * d - 1;
+    let mut inset = 0;
+    while inset < r {
+        let ax = 2 * r - 2 * inset - 1;
+        if ax * ax + ay * ay <= r4 {
+            break;
+        }
+        inset += 1;
+    }
+    inset
+}
+
+fn fill_round_top(x: i32, y: i32, w: i32, h: i32, r: i32, c: u32) {
+    let r = r.min(w / 2).min(h);
+    for dy in 0..h {
+        let inset = if dy < r { round_inset(dy, h + r, r) } else { 0 };
+        fill(x + inset, y + dy, w - 2 * inset, 1, c);
+    }
+}
+
+fn stroke_round_rect(x: i32, y: i32, w: i32, h: i32, r: i32, t: i32, c: u32) {
+    if w <= 0 || h <= 0 || t <= 0 {
+        return;
+    }
+    let r = r.min(w / 2).min(h / 2).max(1);
+    let inner_r = (r - t).max(0);
+    for dy in 0..h {
+        let oi = round_inset(dy, h, r);
+        let ox0 = x + oi;
+        let ox1 = x + w - oi;
+        if dy >= t && dy < h - t {
+            let ii = t + round_inset(dy - t, h - 2 * t, inner_r);
+            let ix0 = x + ii;
+            let ix1 = x + w - ii;
+            if ix0 > ox0 {
+                fill(ox0, y + dy, ix0 - ox0, 1, c);
+            }
+            if ox1 > ix1 {
+                fill(ix1, y + dy, ox1 - ix1, 1, c);
+            }
+        } else {
+            fill(ox0, y + dy, ox1 - ox0, 1, c);
+        }
+    }
 }
 
 /// Наведение курсора на прямоугольник в локальных координатах холста
@@ -180,6 +280,122 @@ fn draw_cursor() {
 
 pub const SURF_PITCH: usize = 1024 * 4;
 
+pub const WIN_RADIUS: i32 = 10;
+
+fn cut_corner(lx: i32, ly: i32, w: i32, h: i32, r: i32) -> bool {
+    if r <= 0 || w <= 0 || h <= 0 {
+        return false;
+    }
+    let in_left = lx < r;
+    let in_right = lx >= w - r;
+    let in_top = ly < r;
+    let in_bottom = ly >= h - r;
+    if !((in_left || in_right) && (in_top || in_bottom)) {
+        return false;
+    }
+    let mx = if in_left { lx } else { w - 1 - lx };
+    let my = if in_top { ly } else { h - 1 - ly };
+    if mx < 0 || my < 0 || mx >= r || my >= r {
+        return false;
+    }
+    let ax = 2 * r - 2 * mx - 1;
+    let ay = 2 * r - 2 * my - 1;
+    ax * ax + ay * ay > 4 * r * r
+}
+
+/// Блит поверхности окна с закруглёнными углами: угловые пиксели, выходящие
+/// за скругление, восстанавливаются из фона (который уже лежит в цели).
+fn blit_surface_rounded(
+    src_addr: usize,
+    sw: i32,
+    sh: i32,
+    dx: i32,
+    dy: i32,
+    dw: i32,
+    dh: i32,
+    radius: i32,
+    clip: (i32, i32, i32, i32),
+) {
+    if sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0 {
+        return;
+    }
+    let r = radius.min(dw / 2).min(dh / 2).min(16);
+    let mut saved: [(i32, i32, u32); 4 * 16 * 16] = [(0, 0, 0); 1024];
+    let mut n = 0usize;
+    let (cx0, cy0, cx1, cy1) = clip;
+    if r > 0 {
+        for side_y in 0..2 {
+            for side_x in 0..2 {
+                for j in 0..r {
+                    for i in 0..r {
+                        let lx = if side_x == 0 { i } else { dw - 1 - i };
+                        let ly = if side_y == 0 { j } else { dh - 1 - j };
+                        if !cut_corner(lx, ly, dw, dh, r) {
+                            continue;
+                        }
+                        let px = dx + lx;
+                        let py = dy + ly;
+                        if px >= cx0 && px < cx1 && py >= cy0 && py < cy1 && n < saved.len() {
+                            saved[n] = (px, py, fb::get_target_pixel(px, py));
+                            n += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if dw == sw && dh == sh {
+        fb::blit_src(src_addr, SURF_PITCH, 0, 0, sw as usize, sh as usize, dx, dy);
+    } else {
+        fb::blit_scaled(
+            src_addr,
+            SURF_PITCH,
+            sw as usize,
+            sh as usize,
+            dx,
+            dy,
+            dw as usize,
+            dh as usize,
+        );
+    }
+    for k in 0..n {
+        let (px, py, c) = saved[k];
+        fb::set_target_pixel(px, py, c);
+    }
+}
+
+fn draw_win_surface(
+    idx: usize,
+    win: &super::Win,
+    scale: i32,
+    focused: bool,
+    pal: &Palette,
+    clip: (i32, i32, i32, i32),
+) {
+    let scale = scale.clamp(850, 1000);
+    let dw = (win.w * scale / 1000).max(1);
+    let dh = (win.h * scale / 1000).max(1);
+    let dx = win.x + (win.w - dw) / 2;
+    let dy = win.y + (win.h - dh) / 2;
+    let radius = (WIN_RADIUS * scale / 1000).max(4);
+    if focused {
+        fill_round_rect(dx + 7, dy + 7, dw, dh, radius, pal.accent);
+    } else {
+        fill_round_rect(dx + 5, dy + 5, dw, dh, radius, pal.ink);
+    }
+    blit_surface_rounded(
+        surf_addr(idx),
+        win.w,
+        win.h,
+        dx,
+        dy,
+        dw,
+        dh,
+        radius,
+        clip,
+    );
+}
+
 #[derive(Clone, Copy)]
 struct WinCache {
     valid: bool,
@@ -187,7 +403,7 @@ struct WinCache {
     w: i32,
     h: i32,
     focused: bool,
-    dark: bool,
+    theme: u8,
     accent: u8,
     hover: u8,
 }
@@ -198,7 +414,7 @@ const EMPTY_WIN_CACHE: WinCache = WinCache {
     w: 0,
     h: 0,
     focused: false,
-    dark: false,
+    theme: 0,
     accent: 0,
     hover: 0,
 };
@@ -240,6 +456,7 @@ fn accent_code(a: Accent) -> u8 {
         Accent::Blue => 0,
         Accent::Pink => 1,
         Accent::Orange => 2,
+        Accent::Purple => 3,
     }
 }
 
@@ -296,8 +513,8 @@ fn ensure_wallpaper(ui: &Ui, pal: &Palette) {
     let Some(fbi) = fb::info() else { return };
     let w = fbi.width as i32;
     let h = fbi.height as i32;
-    let key = (ui.dark as u64)
-        | ((accent_code(ui.accent) as u64) << 1)
+    let key = (theme_code(ui.theme) as u64)
+        | ((accent_code(ui.accent) as u64) << 2)
         | ((w as u64) << 8)
         | ((h as u64) << 24);
     let c = cache();
@@ -330,7 +547,7 @@ fn ensure_window_caches(ui: &Ui, info: &'static BootInfo, pal: &Palette) {
         let focused = ui.focused == Some(kind);
         let hover = hover_bits(ui, win);
         let rev = app_rev(ui, kind);
-        let dark = ui.dark;
+        let theme = theme_code(ui.theme);
         let accent = accent_code(ui.accent);
         let old = c.wc[idx];
         if old.valid
@@ -338,7 +555,7 @@ fn ensure_window_caches(ui: &Ui, info: &'static BootInfo, pal: &Palette) {
             && old.w == win.w
             && old.h == win.h
             && old.focused == focused
-            && old.dark == dark
+            && old.theme == theme
             && old.accent == accent
             && old.hover == hover
         {
@@ -360,7 +577,7 @@ fn ensure_window_caches(ui: &Ui, info: &'static BootInfo, pal: &Palette) {
             w: win.w,
             h: win.h,
             focused,
-            dark,
+            theme,
             accent,
             hover,
         };
@@ -402,7 +619,9 @@ fn compose_rect(
     let ry0 = y0;
     let rx1 = x1;
     let ry1 = y1;
-    // Окна снизу вверх: тень + блит готовой поверхности.
+    // Окна снизу вверх: тень + блит готовой поверхности (с учётом анимации
+    // масштаба при открытии). Углы скругляются восстановлением фона.
+    let clip = (rx0, ry0, rx1, ry1);
     for kind in ui.z.iter() {
         let Some(win) = ui.win(*kind) else { continue };
         if !win.visible || win.w <= 0 || win.h <= 0 {
@@ -416,22 +635,29 @@ fn compose_rect(
         {
             continue;
         }
-        if ui.focused == Some(*kind) {
-            fill(win.x + 7, win.y + 7, win.w, win.h, pal.accent);
-        } else {
-            fill(win.x + 5, win.y + 5, win.w, win.h, pal.ink);
-        }
         let idx = win_index(*kind);
-        fb::blit_src(
-            surf_addr(idx),
-            SURF_PITCH,
-            0,
-            0,
-            win.w as usize,
-            win.h as usize,
-            win.x,
-            win.y,
-        );
+        let scale = ui.open_scale(*kind, ui.tick);
+        draw_win_surface(idx, win, scale, ui.focused == Some(*kind), pal, clip);
+    }
+    // Закрывающееся окно: лёгкое уменьшение поверх остальных окон.
+    for i in 0..5usize {
+        let kind = APP_ORDER[i];
+        if !ui.is_closing(kind) {
+            continue;
+        }
+        let Some(win) = ui.win(kind) else { continue };
+        if win.w <= 0 || win.h <= 0 {
+            continue;
+        }
+        if win.x + win.w + 8 <= rx0
+            || win.x >= rx1
+            || win.y + win.h + 8 <= ry0
+            || win.y >= ry1
+        {
+            continue;
+        }
+        let scale = ui.open_scale(kind, ui.tick);
+        draw_win_surface(i, win, scale, false, pal, clip);
     }
     if ry0 < TOP_H {
         draw_topbar(ui, sw, pal);
@@ -453,18 +679,22 @@ fn compose_rect(
 /// Полный кадр: кэши, композиция всей сцены и курсор.
 pub fn render(ui: &Ui, info: &'static BootInfo) {
     let Some(fbi) = fb::info() else { return };
-    let pal = palette(ui.dark, ui.accent);
+    let pal = palette(ui.theme, ui.accent);
     ensure_wallpaper(ui, &pal);
     ensure_window_caches(ui, info, &pal);
     fb::clear_clip();
     compose_rect(ui, info, &pal, (0, 0, fbi.width as i32, fbi.height as i32));
+    if ui.oobe.is_some() {
+        fb::clear_clip();
+        draw_oobe(ui, &pal);
+    }
     draw_cursor();
 }
 
 /// Перерисовать только прямоугольную область сцены (без курсора):
 /// композитор копирует в неё обои и готовые поверхности окон.
 pub fn render_rect(ui: &Ui, info: &'static BootInfo, rect: (i32, i32, i32, i32)) {
-    let pal = palette(ui.dark, ui.accent);
+    let pal = palette(ui.theme, ui.accent);
     ensure_wallpaper(ui, &pal);
     ensure_window_caches(ui, info, &pal);
     compose_rect(ui, info, &pal, rect);
@@ -484,30 +714,34 @@ fn draw_window_local(
     focused: bool,
 ) {
     // Рисуем окно в его собственную поверхность, начало координат — (0, 0).
+    // Углы скругляются уже при композиции (маска + восстановление фона).
     let (x, y, w, h) = (0i32, 0i32, win.w, win.h);
     let ox = win.x;
     let oy = win.y;
     fill(x, y, w, h, pal.surface);
-    stroke(x, y, w, h, 2, pal.ink);
 
-    let tb_bg = if focused { pal.ink } else { pal.surface };
-    let tb_fg = if focused { pal.paper } else { pal.ink };
-    fill(x + 2, y + 2, w - 4, TITLE_H - 2, tb_bg);
-    fill(x + 2, y + TITLE_H - 2, w - 4, 2, if focused { pal.accent } else { pal.line });
+    let tb_bg = if focused { pal.accent } else { pal.paper };
+    let tb_fg = if focused { pal.on_accent } else { pal.ink };
+    fill(x, y, w, TITLE_H, tb_bg);
+    fill(x, y + TITLE_H - 1, w, 1, pal.line);
     let title_chars = ((w - 120) / 8).max(1) as usize;
-    text_clip(x + 12, y + 7, title_chars, win.kind.title(), tb_fg, Some(tb_bg), 1);
+    text_clip(x + 14, y + 7, title_chars, win.kind.title(), tb_fg, Some(tb_bg), 1);
+
+    let btn_border = |hov: bool| if hov { pal.white } else { pal.ink };
 
     let min = (x + w - 52, y + 6, 20, 18);
     let min_hov = hovered(ui, ox, oy, min.0, min.1, min.2, min.3);
-    fill(min.0, min.1, min.2, min.3, pal.yellow);
-    stroke(min.0, min.1, min.2, min.3, if min_hov { 2 } else { 1 }, if min_hov { pal.white } else { pal.ink });
+    fill_round_rect(min.0, min.1, min.2, min.3, 5, pal.yellow);
+    stroke_round_rect(min.0, min.1, min.2, min.3, 5, if min_hov { 2 } else { 1 }, btn_border(min_hov));
     text_center(min.0 + 10, min.1 + 1, "_", pal.ink, None, 1);
 
     let max = (x + w - 76, y + 6, 20, 18);
     let max_hov = hovered(ui, ox, oy, max.0, max.1, max.2, max.3);
-    fill(max.0, max.1, max.2, max.3, pal.accent);
-    stroke(max.0, max.1, max.2, max.3, if max_hov { 2 } else { 1 }, if max_hov { pal.white } else { pal.ink });
-    let sq = if win.maximized { pal.yellow } else { pal.white };
+    let max_bg = if focused { pal.paper } else { pal.accent };
+    fill_round_rect(max.0, max.1, max.2, max.3, 5, max_bg);
+    stroke_round_rect(max.0, max.1, max.2, max.3, 5, if max_hov { 2 } else { 1 }, btn_border(max_hov));
+    let mc = if focused { pal.ink } else { pal.on_accent };
+    let sq = if win.maximized { pal.yellow } else { mc };
     stroke(max.0 + 5, max.1 + 4, 10, 10, 1, sq);
     if win.maximized {
         fill(max.0 + 3, max.1 + 3, 4, 4, sq);
@@ -516,11 +750,11 @@ fn draw_window_local(
 
     let close = (x + w - 28, y + 6, 20, 18);
     let close_hov = hovered(ui, ox, oy, close.0, close.1, close.2, close.3);
-    fill(close.0, close.1, close.2, close.3, pal.pink);
-    stroke(close.0, close.1, close.2, close.3, if close_hov { 2 } else { 1 }, if close_hov { pal.white } else { pal.ink });
+    fill_round_rect(close.0, close.1, close.2, close.3, 5, pal.pink);
+    stroke_round_rect(close.0, close.1, close.2, close.3, 5, if close_hov { 2 } else { 1 }, btn_border(close_hov));
     text_center(close.0 + 10, close.1 + 1, "x", pal.white, None, 1);
 
-    // Уголок изменения размера: три диагональных штриха в правом нижнем углу.
+    // Уголок изменения размера: три диагональных точки в правом нижнем углу.
     if !win.maximized {
         let gc = if focused { pal.accent } else { pal.muted };
         for i in 0..3i32 {
@@ -541,6 +775,16 @@ fn draw_window_local(
         AppKind::Calc => draw_calc(ui, cx, cy, cw, ch, pal),
         AppKind::About => draw_about(ui, cx, cy, cw, ch, pal, info),
     }
+    // Закруглённая рамка поверх содержимого.
+    stroke_round_rect(
+        x,
+        y,
+        w,
+        h,
+        WIN_RADIUS,
+        2,
+        if focused { pal.accent } else { pal.line },
+    );
 }
 
 fn draw_terminal(ui: &Ui, cx: i32, cy: i32, cw: i32, ch: i32, pal: &Palette, focused: bool) {
@@ -613,7 +857,7 @@ fn draw_terminal(ui: &Ui, cx: i32, cy: i32, cw: i32, ch: i32, pal: &Palette, foc
                 if ch != '\n' {
                     let mut b = [0u8; 4];
                     let s = ch.encode_utf8(&mut b);
-                    text(cur_x, input_y, s, pal.surface, Some(pal.accent), 1);
+                    text(cur_x, input_y, s, pal.on_accent, Some(pal.accent), 1);
                 }
             }
         }
@@ -654,7 +898,7 @@ fn draw_files(ui: &Ui, cx: i32, cy: i32, cw: i32, ch: i32, pal: &Palette) {
                 let y = cy + FILE_ROWS_TOP + vi as i32 * FILE_ROW_H;
                 let sel = ri == selected;
                 let (row_bg, fg) = if sel {
-                    (pal.accent, pal.white)
+                    (pal.accent, pal.on_accent)
                 } else if row.is_dir {
                     (pal.surface, pal.accent)
                 } else {
@@ -691,9 +935,9 @@ fn draw_notes(ui: &Ui, cx: i32, cy: i32, cw: i32, ch: i32, pal: &Palette, focuse
     let sr = notes_save_rect(cx, cy, cw);
     let sr_hov = hovered(ui, ox, oy, sr.0, sr.1, sr.2, sr.3);
     fill(sr.0 + 2, sr.1 + 2, sr.2, sr.3, pal.ink);
-    fill(sr.0, sr.1, sr.2, sr.3, pal.accent);
-    stroke(sr.0, sr.1, sr.2, sr.3, 2, if sr_hov { pal.yellow } else { pal.ink });
-    text_center(sr.0 + sr.2 / 2, sr.1 + 4, "Сохранить", pal.white, None, 1);
+    fill_round_rect(sr.0, sr.1, sr.2, sr.3, 6, pal.accent);
+    stroke_round_rect(sr.0, sr.1, sr.2, sr.3, 6, 2, if sr_hov { pal.yellow } else { pal.accent });
+    text_center(sr.0 + sr.2 / 2, sr.1 + 4, "Сохранить", pal.on_accent, None, 1);
 
     let status_y = cy + 38;
     text_clip(cx + 10, status_y, ((cw - 20) / 8) as usize, &ui.notes.status, pal.muted, Some(pal.surface), 1);
@@ -728,7 +972,7 @@ fn draw_notes(ui: &Ui, cx: i32, cy: i32, cw: i32, ch: i32, pal: &Palette, focuse
                 if ch != '\n' {
                     let mut b = [0u8; 4];
                     let s = ch.encode_utf8(&mut b);
-                    text(cur_x, cur_y, s, pal.surface, Some(pal.accent), 1);
+                    text(cur_x, cur_y, s, pal.on_accent, Some(pal.accent), 1);
                 }
             }
         }
@@ -767,13 +1011,13 @@ fn draw_calc(ui: &Ui, cx: i32, cy: i32, cw: i32, ch: i32, pal: &Palette) {
             let r = calc_button_rect(cx, cy, row, col);
             fill(r.0 + 2, r.1 + 2, r.2, r.3, pal.ink);
             let (bg, fg) = match label {
-                "=" => (pal.accent, pal.white),
-                "C" => (pal.pink, pal.white),
+                "=" => (pal.accent, pal.on_accent),
+                "C" => (pal.pink, 0xFFFFFF),
                 "<" => (pal.yellow, pal.ink),
                 _ => (pal.paper, pal.ink),
             };
-            fill(r.0, r.1, r.2, r.3, bg);
-            stroke(r.0, r.1, r.2, r.3, 2, pal.ink);
+            fill_round_rect(r.0, r.1, r.2, r.3, 6, bg);
+            stroke_round_rect(r.0, r.1, r.2, r.3, 6, 2, pal.ink);
             text_center(r.0 + r.2 / 2, r.1 + 12, label, fg, None, 1);
         }
     }
@@ -807,23 +1051,24 @@ fn draw_about(ui: &Ui, cx: i32, cy: i32, cw: i32, ch: i32, pal: &Palette, info: 
     }
     text(cx + 16, cy + ABOUT_THEME_Y - 24, "Оформление", pal.muted, Some(pal.surface), 1);
     let tr = about_theme_rect(cx, cy);
-    fill(tr.0, tr.1, tr.2, tr.3, pal.paper);
-    stroke(tr.0, tr.1, tr.2, tr.3, 2, pal.ink);
-    let tlabel = if ui.dark { "Тема: тёмная" } else { "Тема: светлая" };
+    fill_round_rect(tr.0, tr.1, tr.2, tr.3, 6, pal.paper);
+    stroke_round_rect(tr.0, tr.1, tr.2, tr.3, 6, 2, pal.ink);
+    let tlabel = ui.theme.about_title();
     text_center(tr.0 + tr.2 / 2, tr.1 + 5, tlabel, pal.ink, None, 1);
 
     text(cx + 16, cy + ABOUT_SWATCH_Y - 22, "Акцент", pal.muted, Some(pal.surface), 1);
-    for i in 0..3 {
+    for i in 0..4 {
         let sr = about_swatch_rect(cx, cy, i);
         let col = match ACCENTS[i] {
             Accent::Blue => 0x3646E0,
             Accent::Pink => 0xE0366B,
             Accent::Orange => 0xE67A2A,
+            Accent::Purple => 0x7C5CFF,
         };
-        fill(sr.0, sr.1, sr.2, sr.3, col);
-        stroke(sr.0, sr.1, sr.2, sr.3, 2, pal.ink);
+        fill_round_rect(sr.0, sr.1, sr.2, sr.3, 8, col);
+        stroke_round_rect(sr.0, sr.1, sr.2, sr.3, 8, 2, pal.ink);
         if ui.accent == ACCENTS[i] {
-            stroke(sr.0 - 4, sr.1 - 4, sr.2 + 8, sr.3 + 8, 2, pal.ink);
+            stroke_round_rect(sr.0 - 4, sr.1 - 4, sr.2 + 8, sr.3 + 8, 10, 2, pal.ink);
         }
     }
 }
@@ -869,42 +1114,59 @@ fn draw_icon(kind: AppKind, x: i32, y: i32, pal: &Palette, on_accent: bool) {
 }
 
 fn draw_topbar(ui: &Ui, w: i32, pal: &Palette) {
-    // Тёмная панель в обеих темах: жёлтые часы и индикатор раскладки читаются.
-    let bg = if ui.dark { pal.surface } else { pal.ink };
-    let fg = if ui.dark { pal.ink } else { pal.paper };
+    // Тонкая тёмная панель: марка, активное окно, CPU, раскладка и часы.
+    let bg = match ui.theme {
+        Theme::Dark => pal.surface,
+        Theme::Light => pal.ink,
+        Theme::Contrast => 0x000000,
+    };
+    let fg = match ui.theme {
+        Theme::Light => pal.paper,
+        _ => pal.ink,
+    };
     fill(0, 0, w, TOP_H, bg);
-    fill(0, TOP_H - 2, w, 2, pal.yellow);
-    text(12, 6, "*", pal.yellow, Some(bg), 1);
-    text(28, 6, "ASTER OS", fg, Some(bg), 1);
+    fill(0, TOP_H - 1, w, 1, pal.accent);
+    text(12, 5, "*", pal.accent, Some(bg), 1);
+    text(28, 5, "ASTER OS", fg, Some(bg), 1);
     let active = match ui.focused {
         Some(k) => k.title(),
         None => "рабочий стол",
     };
     let middle = format!("Aster Shell 0.2 · {}", active);
-    text(140, 6, &middle, fg, Some(bg), 1);
+    text(140, 5, &middle, fg, Some(bg), 1);
     let secs = ui.tick / crate::pit::HZ;
     let clock = format!("{:02}:{:02}:{:02}", secs / 3600, (secs / 60) % 60, secs % 60);
-    text_right(w - 14, 6, &clock, pal.yellow, Some(bg), 1);
-    text_right(w - 94, 6, crate::keyboard::layout_name(), pal.yellow, Some(bg), 1);
+    text_right(w - 12, 5, &clock, pal.yellow, Some(bg), 1);
+    text_right(w - 92, 5, crate::keyboard::layout_name(), pal.yellow, Some(bg), 1);
+    let cpu = format!("CPU {}%", ui.cpu_pct);
+    let cpu_w = fb::text_width(&cpu, 1) as i32;
+    let cpu_col = if ui.cpu_pct >= 80 { pal.pink } else { pal.muted };
+    text_right(w - 124, 5, &cpu, cpu_col, Some(bg), 1);
+    let bx = w - 124 - cpu_w - 18;
+    for i in 0..4i32 {
+        let on = ui.cpu_pct > (i as u32) * 25;
+        let bh = 4 + i * 2;
+        fill(bx + i * 4, 20 - bh, 3, bh, if on { cpu_col } else { pal.line });
+    }
 }
 
 fn draw_dock(ui: &Ui, w: i32, h: i32, pal: &Palette) {
     let panel = dock_panel(w, h);
-    fill(panel.0 + 5, panel.1 + 5, panel.2, panel.3, pal.accent);
-    fill(panel.0, panel.1, panel.2, panel.3, pal.surface);
-    stroke(panel.0, panel.1, panel.2, panel.3, 2, pal.ink);
+    fill_round_rect(panel.0 + 5, panel.1 + 5, panel.2, panel.3, 18, pal.accent);
+    fill_round_rect(panel.0, panel.1, panel.2, panel.3, 18, pal.surface);
+    stroke_round_rect(panel.0, panel.1, panel.2, panel.3, 18, 2, pal.line);
     for i in 0..6usize {
         let cell = dock_cell(panel, i);
         let hov = hovered(ui, 0, 0, cell.0, cell.1, cell.2, cell.3);
         if i == 5 {
             // Меню приложений
             if ui.launcher {
-                fill(cell.0 + 2, cell.1 + 2, cell.2 - 4, cell.3 - 4, pal.accent);
+                fill_round_rect(cell.0 + 2, cell.1 + 2, cell.2 - 4, cell.3 - 4, 14, pal.accent);
             } else if hov {
-                fill(cell.0 + 2, cell.1 + 2, cell.2 - 4, cell.3 - 4, pal.paper);
-                stroke(cell.0 + 2, cell.1 + 2, cell.2 - 4, cell.3 - 4, 1, pal.accent);
+                fill_round_rect(cell.0 + 2, cell.1 + 2, cell.2 - 4, cell.3 - 4, 14, pal.paper);
+                stroke_round_rect(cell.0 + 2, cell.1 + 2, cell.2 - 4, cell.3 - 4, 14, 1, pal.accent);
             }
-            let fg = if ui.launcher { pal.white } else { pal.ink };
+            let fg = if ui.launcher { pal.on_accent } else { pal.ink };
             for bar in 0..3 {
                 fill(cell.0 + 26, cell.1 + 8 + bar * 5, 20, 3, fg);
             }
@@ -915,39 +1177,198 @@ fn draw_dock(ui: &Ui, w: i32, h: i32, pal: &Palette) {
         let focused = ui.focused == Some(kind);
         let visible = ui.win(kind).map(|w| w.visible).unwrap_or(false);
         if focused {
-            fill(cell.0 + 2, cell.1 + 2, cell.2 - 4, cell.3 - 4, pal.accent);
+            fill_round_rect(cell.0 + 2, cell.1 + 2, cell.2 - 4, cell.3 - 4, 14, pal.accent);
         } else if hov {
-            fill(cell.0 + 2, cell.1 + 2, cell.2 - 4, cell.3 - 4, pal.paper);
-            stroke(cell.0 + 2, cell.1 + 2, cell.2 - 4, cell.3 - 4, 1, pal.accent);
+            fill_round_rect(cell.0 + 2, cell.1 + 2, cell.2 - 4, cell.3 - 4, 14, pal.paper);
+            stroke_round_rect(cell.0 + 2, cell.1 + 2, cell.2 - 4, cell.3 - 4, 14, 1, pal.accent);
         }
         let on_accent = focused;
-        let label_fg = if focused { pal.white } else { pal.ink };
+        let label_fg = if focused { pal.on_accent } else { pal.ink };
         draw_icon(kind, cell.0 + 26, cell.1 + 5, pal, on_accent);
         text_center(cell.0 + 36, cell.1 + 30, kind.title(), label_fg, None, 1);
         if visible && !focused {
-            fill(cell.0 + 56, cell.1 + 6, 6, 6, pal.accent);
+            fill_round_rect(cell.0 + 54, cell.1 + 6, 8, 8, 4, pal.accent);
         }
     }
 }
 
+fn draw_oobe_button(r: (i32, i32, i32, i32), label: &str, primary: bool, pal: &Palette, hov: bool) {
+    if primary {
+        fill_round_rect(r.0, r.1, r.2, r.3, 10, pal.accent);
+        stroke_round_rect(r.0, r.1, r.2, r.3, 10, if hov { 2 } else { 1 }, if hov { pal.yellow } else { pal.accent });
+        text_center(r.0 + r.2 / 2, r.1 + 12, label, pal.on_accent, None, 1);
+    } else {
+        fill_round_rect(r.0, r.1, r.2, r.3, 10, pal.paper);
+        stroke_round_rect(r.0, r.1, r.2, r.3, 10, 2, if hov { pal.accent } else { pal.line });
+        text_center(r.0 + r.2 / 2, r.1 + 12, label, pal.ink, None, 1);
+    }
+}
+
+fn draw_oobe(ui: &Ui, pal: &Palette) {
+    let Some(fbi) = fb::info() else { return };
+    let (w, h) = (fbi.width as i32, fbi.height as i32);
+    let Some(o) = ui.oobe else { return };
+    fill(0, 0, w, h, pal.paper);
+    draw_wallpaper(w, h, pal);
+    let p = oobe_panel(w, h);
+    let shadow = match ui.theme {
+        Theme::Dark => 0x07080C,
+        Theme::Light => pal.line,
+        Theme::Contrast => 0x333333,
+    };
+    fill_round_rect(p.0 + 9, p.1 + 9, p.2, p.3, 20, shadow);
+    fill_round_rect(p.0, p.1, p.2, p.3, 20, pal.surface);
+    stroke_round_rect(p.0, p.1, p.2, p.3, 20, 2, pal.accent);
+    text(p.0 + 34, p.1 + 26, "ASTER OS", pal.accent, Some(pal.surface), 1);
+    let ind = format!("Шаг {} из 3", o.step + 1);
+    text_right(p.0 + p.2 - 34, p.1 + 26, &ind, pal.muted, Some(pal.surface), 1);
+    for i in 0..3usize {
+        let on = i as u8 <= o.step;
+        fill_round_rect(
+            p.0 + p.2 / 2 - 42 + i as i32 * 30,
+            p.1 + 48,
+            24,
+            4,
+            2,
+            if on { pal.accent } else { pal.line },
+        );
+    }
+    match o.step {
+        0 => {
+            text_center(p.0 + p.2 / 2, p.1 + 112, "Добро пожаловать в Aster OS", pal.ink, Some(pal.surface), 2);
+            text_center(p.0 + p.2 / 2, p.1 + 162, "вашу рабочую станцию", pal.accent, Some(pal.surface), 2);
+            let lines = [
+                "Своя операционная система: загрузчик, ядро, файловая система,",
+                "графическая оболочка и пользовательская оболочка aster-sh.",
+                "Через минуту вы увидите, как она работает с файлами и программами.",
+            ];
+            for (i, l) in lines.iter().enumerate() {
+                text_center(p.0 + p.2 / 2, p.1 + 232 + i as i32 * 24, l, pal.ink, Some(pal.surface), 1);
+            }
+            let nr = oobe_next_rect(w, h);
+            draw_oobe_button(nr, "Далее", true, pal, hovered(ui, 0, 0, nr.0, nr.1, nr.2, nr.3));
+        }
+        1 => {
+            text_center(p.0 + p.2 / 2, p.1 + 74, "Выберите тему оформления", pal.ink, Some(pal.surface), 2);
+            text_center(
+                p.0 + p.2 / 2,
+                p.1 + 110,
+                "По умолчанию - Aster Dark. Позже тему можно сменить в Системе.",
+                pal.muted,
+                Some(pal.surface),
+                1,
+            );
+            for i in 0..3usize {
+                let th = OOBE_THEMES[i];
+                let tpal = palette(th, ui.accent);
+                let r = oobe_theme_rect(w, h, i);
+                let sel = ui.theme == th;
+                let hov = hovered(ui, 0, 0, r.0, r.1, r.2, r.3);
+                fill_round_rect(r.0 + 3, r.1 + 3, r.2, r.3, 14, pal.line);
+                fill_round_rect(r.0, r.1, r.2, r.3, 14, tpal.paper);
+                let pr = (r.0 + 18, r.1 + 18, r.2 - 36, 100);
+                fill_round_rect(pr.0 + 4, pr.1 + 4, pr.2, pr.3, 8, tpal.line);
+                fill_round_rect(pr.0, pr.1, pr.2, pr.3, 8, tpal.surface);
+                fill_round_top(pr.0, pr.1, pr.2, 18, 8, tpal.accent);
+                fill(pr.0 + 8, pr.1 + 6, 36, 4, tpal.on_accent);
+                fill(pr.0 + 10, pr.1 + 32, pr.2 - 64, 4, tpal.ink);
+                fill(pr.0 + 10, pr.1 + 42, pr.2 - 84, 4, tpal.muted);
+                fill_round_rect(pr.0 + 10, pr.1 + 62, 48, 18, 4, tpal.accent);
+                stroke_round_rect(pr.0, pr.1, pr.2, pr.3, 8, 1, tpal.line);
+                text_center(r.0 + r.2 / 2, r.1 + 132, th.title(), tpal.ink, Some(tpal.paper), 1);
+                let sub = match th {
+                    Theme::Light => "бумага и чернила",
+                    Theme::Dark => "Aster Dark · #7C5CFF",
+                    Theme::Contrast => "чёрный и жёлтый",
+                };
+                text_center(r.0 + r.2 / 2, r.1 + 154, sub, tpal.muted, Some(tpal.paper), 1);
+                stroke_round_rect(
+                    r.0,
+                    r.1,
+                    r.2,
+                    r.3,
+                    14,
+                    if sel { 3 } else if hov { 2 } else { 1 },
+                    if sel { pal.accent } else if hov { pal.yellow } else { pal.line },
+                );
+                if sel {
+                    fill_round_rect(r.0 + r.2 - 32, r.1 + 10, 22, 18, 5, pal.accent);
+                    text_center(r.0 + r.2 - 21, r.1 + 11, "v", pal.on_accent, None, 1);
+                }
+            }
+            let br = oobe_back_rect(w, h);
+            let nr = oobe_next_rect(w, h);
+            draw_oobe_button(br, "Назад", false, pal, hovered(ui, 0, 0, br.0, br.1, br.2, br.3));
+            draw_oobe_button(nr, "Далее", true, pal, hovered(ui, 0, 0, nr.0, nr.1, nr.2, nr.3));
+        }
+        _ => {
+            text_center(p.0 + p.2 / 2, p.1 + 74, "С чего начнём?", pal.ink, Some(pal.surface), 2);
+            text_center(
+                p.0 + p.2 / 2,
+                p.1 + 112,
+                "Терминал и Файлы откроются вместе - так запускается демо Aster OS.",
+                pal.muted,
+                Some(pal.surface),
+                1,
+            );
+            for i in 0..2usize {
+                let r = oobe_choice_rect(w, h, i);
+                let sel = o.choice == i as u8;
+                let hov = hovered(ui, 0, 0, r.0, r.1, r.2, r.3);
+                fill_round_rect(r.0, r.1, r.2, r.3, 14, pal.paper);
+                stroke_round_rect(
+                    r.0,
+                    r.1,
+                    r.2,
+                    r.3,
+                    14,
+                    if sel { 3 } else if hov { 2 } else { 1 },
+                    if sel { pal.accent } else if hov { pal.yellow } else { pal.line },
+                );
+                let kind = if i == 0 { AppKind::Terminal } else { AppKind::Files };
+                draw_icon(kind, r.0 + 24, r.1 + 20, pal, false);
+                text(r.0 + 58, r.1 + 18, kind.title(), pal.ink, Some(pal.paper), 2);
+                let d1 = if i == 0 { "aster-sh и ls /docs" } else { "каталог /docs на диске" };
+                let d2 = if i == 0 { "программы из ring 3" } else { "открытие в Заметках" };
+                text(r.0 + 24, r.1 + 74, d1, pal.muted, Some(pal.paper), 1);
+                text(r.0 + 24, r.1 + 96, d2, pal.muted, Some(pal.paper), 1);
+            }
+            let br = oobe_back_rect(w, h);
+            let nr = oobe_next_rect(w, h);
+            draw_oobe_button(br, "Назад", false, pal, hovered(ui, 0, 0, br.0, br.1, br.2, br.3));
+            draw_oobe_button(nr, "Начать работу", true, pal, hovered(ui, 0, 0, nr.0, nr.1, nr.2, nr.3));
+        }
+    }
+    let hint = match o.step {
+        0 => "Enter или клик по кнопке - продолжить",
+        1 => "Enter - далее · стрелки влево/вправо - выбор темы",
+        _ => "Enter - начать работу · стрелки - выбрать приложение",
+    };
+    text_center(w / 2, p.1 + p.3 + 22, hint, pal.ink, None, 1);
+}
+
 fn draw_launcher(ui: &Ui, w: i32, h: i32, pal: &Palette) {
     let panel = launcher_panel(w, h);
-    fill(panel.0 + 8, panel.1 + 8, panel.2, panel.3, pal.ink);
-    fill(panel.0, panel.1, panel.2, panel.3, pal.surface);
-    stroke(panel.0, panel.1, panel.2, panel.3, 2, pal.ink);
-    let head_bg = if ui.dark { pal.surface } else { pal.ink };
-    let head_fg = if ui.dark { pal.ink } else { pal.paper };
-    fill(panel.0 + 2, panel.1 + 2, panel.2 - 4, 40, head_bg);
-    text(panel.0 + 20, panel.1 + 14, "Приложения", head_fg, Some(head_bg), 1);
-    text_right(panel.0 + panel.2 - 20, panel.1 + 14, "клик - открыть · Esc - закрыть", pal.yellow, Some(head_bg), 1);
+    fill_round_rect(panel.0 + 6, panel.1 + 6, panel.2, panel.3, 16, pal.accent);
+    fill_round_rect(panel.0, panel.1, panel.2, panel.3, 16, pal.surface);
+    stroke_round_rect(panel.0, panel.1, panel.2, panel.3, 16, 2, pal.accent);
+    let head_bg = if ui.theme == Theme::Light { pal.ink } else { pal.paper };
+    let head_fg = if ui.theme == Theme::Light { pal.paper } else { pal.ink };
+    fill_round_top(panel.0 + 2, panel.1 + 2, panel.2 - 4, 38, 14, head_bg);
+    text(panel.0 + 20, panel.1 + 13, "Приложения", head_fg, Some(head_bg), 1);
+    let dr = launcher_demo_rect(w, h);
+    let dh = hovered(ui, 0, 0, dr.0, dr.1, dr.2, dr.3);
+    fill_round_rect(dr.0, dr.1, dr.2, dr.3, 8, pal.accent);
+    stroke_round_rect(dr.0, dr.1, dr.2, dr.3, 8, if dh { 2 } else { 1 }, if dh { pal.yellow } else { pal.accent });
+    text_center(dr.0 + dr.2 / 2, dr.1 + 4, "Демо", pal.on_accent, None, 1);
 
     for i in 0..5usize {
         let r = launcher_card(w, h, i);
         let kind = APP_ORDER[i];
         let hov = hovered(ui, 0, 0, r.0, r.1, r.2, r.3);
-        fill(r.0 + 4, r.1 + 4, r.2, r.3, if hov { pal.accent } else { pal.ink });
-        fill(r.0, r.1, r.2, r.3, pal.paper);
-        stroke(r.0, r.1, r.2, r.3, if hov { 3 } else { 2 }, if hov { pal.accent } else { pal.ink });
+        fill_round_rect(r.0 + 4, r.1 + 4, r.2, r.3, 12, if hov { pal.accent } else { pal.ink });
+        fill_round_rect(r.0, r.1, r.2, r.3, 12, pal.paper);
+        stroke_round_rect(r.0, r.1, r.2, r.3, 12, if hov { 3 } else { 2 }, if hov { pal.accent } else { pal.line });
         draw_icon(kind, r.0 + 44, r.1 + 18, pal, false);
         text_center(r.0 + r.2 / 2, r.1 + 52, kind.title(), pal.ink, Some(pal.paper), 1);
         // Описание переносится по словам (не шире 12 символов)

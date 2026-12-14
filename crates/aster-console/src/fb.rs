@@ -141,6 +141,82 @@ pub fn blit_src(
     }
 }
 
+/// Масштабированный блит из внешнего буфера (ближайший сосед): исходный
+/// прямоугольник sw×sh рисуется в (dx, dy) размером dw×dh с учётом обрезки.
+pub fn blit_scaled(
+    src_addr: usize,
+    src_pitch: usize,
+    sw: usize,
+    sh: usize,
+    dx: i32,
+    dy: i32,
+    dw: usize,
+    dh: usize,
+) {
+    let Some(info) = draw_info() else { return };
+    if sw == 0 || sh == 0 || dw == 0 || dh == 0 {
+        return;
+    }
+    let (clx0, cly0, clx1, cly1) = match clip() {
+        Some(c) => c,
+        None => (0, 0, info.width, info.height),
+    };
+    let x0 = dx.max(0).max(clx0 as i32);
+    let y0 = dy.max(0).max(cly0 as i32);
+    let x1 = dx
+        .saturating_add(dw as i32)
+        .min(info.width as i32)
+        .min(clx1 as i32);
+    let y1 = dy
+        .saturating_add(dh as i32)
+        .min(info.height as i32)
+        .min(cly1 as i32);
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    let dst_stride = info.pitch / 4;
+    let src_stride = src_pitch / 4;
+    let dst = info.addr as *mut u32;
+    let src = src_addr as *const u32;
+    let step_x = ((sw as i64) << 16) / dw as i64;
+    let base_acc = ((x0 - dx) as i64 * (sw as i64) * 65536) / dw as i64;
+    for py in y0..y1 {
+        let sy = (((py - dy) as i64 * sh as i64) / dh as i64) as usize;
+        let srow = unsafe { src.add(sy.min(sh - 1) * src_stride) };
+        let drow = unsafe { dst.add(py as usize * dst_stride) };
+        let mut acc = base_acc;
+        for px in x0..x1 {
+            let sx = ((acc >> 16) as usize).min(sw - 1);
+            unsafe {
+                core::ptr::write(drow.add(px as usize), core::ptr::read(srow.add(sx)));
+            }
+            acc += step_x;
+        }
+    }
+}
+
+/// Прочитать пиксель текущей цели рисования (заднего буфера или фреймбуфера).
+#[inline]
+pub fn get_target_pixel(x: i32, y: i32) -> u32 {
+    let Some(info) = draw_info() else { return 0 };
+    if x < 0 || y < 0 || x as usize >= info.width || y as usize >= info.height {
+        return 0;
+    }
+    let stride = info.pitch / 4;
+    unsafe { core::ptr::read_volatile((info.addr as *const u32).add(y as usize * stride + x as usize)) }
+}
+
+/// Записать пиксель в текущую цель рисования без учёта обрезки.
+#[inline]
+pub fn set_target_pixel(x: i32, y: i32, rgb: u32) {
+    let Some(info) = draw_info() else { return };
+    if x < 0 || y < 0 || x as usize >= info.width || y as usize >= info.height {
+        return;
+    }
+    let stride = info.pitch / 4;
+    unsafe { core::ptr::write_volatile((info.addr as *mut u32).add(y as usize * stride + x as usize), rgb) };
+}
+
 /// Прямоугольник обрезки отрисовки (x0, y0, x1, y1), x1/y1 не включительно.
 struct ClipCell(UnsafeCell<Option<(usize, usize, usize, usize)>>);
 unsafe impl Sync for ClipCell {}

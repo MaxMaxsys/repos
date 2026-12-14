@@ -50,7 +50,10 @@ live: image
 # работа планировщика, ring 3, системных вызовов, драйверов и AsterFS;
 # проверка debugcon-лога и сохранности файлов между перезапусками
 test: image
-	@cp $(BUILD)/aster.img $(BUILD)/test.img
+	@printf 'theme=dark\ndemo=off\n' > $(BUILD)/oobe-test.txt
+	python3 tools/mkfs.py $(BUILD)/test-fs.img --file /bin/hello=$(BUILD)/hello.exe --file /bin/sh=$(BUILD)/sh.exe --file /etc/oobe.done=$(BUILD)/oobe-test.txt
+	python3 tools/mkimage.py $(BUILD)/stage1.bin $(BUILD)/stage2.bin $(BUILD)/kernel.bin $(BUILD)/init.bin $(BUILD)/test-fs.img $(BUILD)/test-base.img
+	@cp $(BUILD)/test-base.img $(BUILD)/test.img
 	python3 tools/qemu_probe.py $(BUILD)/test.img --debug $(BUILD)/debug.log \
 		--shot-at 1.1:$(BUILD)/shot-stage2.png \
 		--keys-at "2.0:h e l p ret" \
@@ -98,7 +101,7 @@ test: image
 		--expect "K: mouse ready" \
 		--expect "K: memory: regions=7 usable_mb=127" \
 		--expect "K: heap test ok" \
-		--expect "K: asterfs mounted label=AsterFS blocks=1536 free_blocks=1432 inodes=128 free_inodes=117" \
+		--expect "K: asterfs mounted label=AsterFS blocks=1536 free_blocks=1428 inodes=128 free_inodes=114" \
 		--expect "K: asterfs perms ok" \
 		--expect "K: paging: own kernel page tables" \
 		--expect "K: scheduler ready" \
@@ -132,7 +135,7 @@ test: image
 		--expect "mode=0600 uid=1000" \
 		--expect "K: fs chmod path=/secret.txt mode=0644" \
 		--expect "K: fs stat path=/secret.txt ino=8 size=72 mode=0644 uid=1000" \
-		--expect "K: fs mkdir path=/tmp ino=11" \
+		--expect "K: fs mkdir path=/tmp ino=14" \
 		--expect "K: fs wrote path=/tmp/note.txt bytes=14" \
 		--expect "K: fs cat path=/tmp/note.txt size=14" \
 		--expect "K: out privet asterfs" \
@@ -157,7 +160,7 @@ test: image
 		--expect "K: out privet asterfs"
 	@if grep -qE "FAIL|PANIC|K: EXCEPTION" $(BUILD)/debug2.log; then echo "error: FAIL/PANIC/EXCEPTION in debug2.log"; exit 1; fi
 	@echo "--- графическая оболочка Aster Shell: окна, приложения, тема ---"
-	@cp $(BUILD)/aster.img $(BUILD)/ui.img
+	@cp $(BUILD)/test-base.img $(BUILD)/ui.img
 	python3 tools/qemu_probe.py $(BUILD)/ui.img --debug $(BUILD)/debug3.log \
 		--shot-at 2.60:$(BUILD)/shot-desktop.png \
 		--monitor-at "3.00:mouse_move -30 362" \
@@ -233,7 +236,7 @@ test: image
 		--expect "K: ui open app=calc" \
 		--expect "K: ui calc expr=7*6 result=42" \
 		--expect "K: ui open app=about" \
-		--expect "K: ui theme=dark" \
+		--expect "K: ui theme=contrast" \
 		--expect "K: ui accent=pink" \
 		--expect "K: ui open app=terminal" \
 		--expect "K: ui drag app=terminal x=160 y=130"
@@ -249,7 +252,7 @@ test: image
 		--expect "K: out privet aster"
 	@if grep -qE "FAIL|PANIC|K: EXCEPTION" $(BUILD)/debug4.log; then echo "error: FAIL/PANIC/EXCEPTION in debug4.log"; exit 1; fi
 	@echo "--- пользовательская оболочка aster-sh (ring 3): файлы, spawn, TTY ---"
-	@cp $(BUILD)/aster.img $(BUILD)/sh.img
+	@cp $(BUILD)/test-base.img $(BUILD)/sh.img
 	python3 tools/qemu_probe.py $(BUILD)/sh.img --debug $(BUILD)/debug5.log \
 		--keys-at "2.8:s h ret" \
 		--keys-at "3.8:l s ret" \
@@ -289,7 +292,7 @@ test: image
 		--expect "K: out back"
 	@if grep -qE "FAIL|PANIC|K: EXCEPTION" $(BUILD)/debug5.log; then echo "error: FAIL/PANIC/EXCEPTION in debug5.log"; exit 1; fi
 	@echo "--- юзабилити: разворот окна, кириллица RU/EN, cd/pwd, история, Tab ---"
-	@cp $(BUILD)/aster.img $(BUILD)/ux.img
+	@cp $(BUILD)/test-base.img $(BUILD)/ux.img
 	python3 tools/qemu_probe.py $(BUILD)/ux.img --debug $(BUILD)/debug6.log \
 		--monitor-at "2.80:mouse_move 148 -289" \
 		--monitor-at "2.95:mouse_button 1" \
@@ -351,7 +354,7 @@ test: image
 		--expect "K: tty до свидания"
 	@if grep -qE "FAIL|PANIC|K: EXCEPTION" $(BUILD)/debug6.log; then echo "error: FAIL/PANIC/EXCEPTION in debug6.log"; exit 1; fi
 	@echo "--- интерфейс: ресайз, двойной клик, сворачивание, курсор Заметок, клавиши Файлов ---"
-	@cp $(BUILD)/aster.img $(BUILD)/ux2.img
+	@cp $(BUILD)/test-base.img $(BUILD)/ux2.img
 	python3 tools/qemu_probe.py $(BUILD)/ux2.img --debug $(BUILD)/debug7.log \
 		--monitor-at "2.80:mouse_move 204 106" \
 		--monitor-at "2.95:mouse_button 1" \
@@ -424,6 +427,55 @@ test: image
 		--expect "K: ui files path=/ entries=6" \
 		--expect "K: ui files open file=/readme.txt bytes=368"
 	@if grep -qE "FAIL|PANIC|K: EXCEPTION" $(BUILD)/debug7.log; then echo "error: FAIL/PANIC/EXCEPTION in debug7.log"; exit 1; fi
+	@echo "--- OOBE, Aster Dark и демо-сценарий ---"
+	@cp $(BUILD)/aster.img $(BUILD)/oobe.img
+	python3 tools/qemu_probe.py $(BUILD)/oobe.img --debug $(BUILD)/debug8.log \
+		--shot-at 2.15:$(BUILD)/shot-oobe-1.png \
+		--keys-at "2.35:ret" \
+		--shot-at 2.55:$(BUILD)/shot-oobe-2.png \
+		--keys-at "2.75:left" \
+		--shot-at 2.95:$(BUILD)/shot-oobe-2-light.png \
+		--keys-at "3.15:right" \
+		--keys-at "3.45:ret" \
+		--shot-at 3.70:$(BUILD)/shot-oobe-3.png \
+		--keys-at "4.00:ret" \
+		--shot-at 5.30:$(BUILD)/shot-demo.png \
+		--monitor-at "5.60:mouse_move 186 362" \
+		--monitor-at "5.75:mouse_button 1" \
+		--monitor-at "5.82:mouse_button 0" \
+		--monitor-at "6.10:mouse_move 56 -502" \
+		--monitor-at "6.25:mouse_button 1" \
+		--monitor-at "6.32:mouse_button 0" \
+		--shot-at 7.00:$(BUILD)/shot-demo-button.png \
+		--total 7.3 \
+		--expect "K: ui oobe start" \
+		--expect "K: ui oobe step=2" \
+		--expect "K: ui oobe step=3" \
+		--expect "K: ui theme=light" --expect "K: ui theme=dark" \
+		--expect "K: ui oobe saved path=/etc/oobe.done" \
+		--expect "K: ui oobe done theme=dark" \
+		--expect "K: ui demo start" \
+		--expect "K: user shell spawned id=4" \
+		--expect "K: ui files path=/docs entries=4" \
+		--expect "K: ui open app=files" \
+		--expect "K: ui open app=terminal" \
+		--expect "K: tty sh> ls /docs" \
+		--expect "K: tty - -rw-r--r--    580  11 guide.txt" \
+		--expect "K: tty - -rw-r--r--    364  12 aster-sh.txt" \
+		--expect "K: ui launcher open" \
+		--expect "K: ui launcher close"
+	@if grep -qE "FAIL|PANIC|K: EXCEPTION" $(BUILD)/debug8.log; then echo "error: FAIL/PANIC/EXCEPTION in debug8.log"; exit 1; fi
+	@echo "--- перезапуск oobe.img: тема и демо без мастера ---"
+	python3 tools/qemu_probe.py $(BUILD)/oobe.img --debug $(BUILD)/debug9.log \
+		--shot-at 2.30:$(BUILD)/shot-demo-restart.png \
+		--total 3.0 \
+		--expect "K: asterfs mounted label=AsterFS" \
+		--expect "K: ui demo start" \
+		--expect "K: user shell spawned id=4" \
+		--expect "K: ui files path=/docs entries=4" \
+		--expect "K: tty sh> ls /docs"
+	@if grep -q "K: ui oobe start" $(BUILD)/debug9.log; then echo "error: OOBE показан повторно"; exit 1; fi
+	@if grep -qE "FAIL|PANIC|K: EXCEPTION" $(BUILD)/debug9.log; then echo "error: FAIL/PANIC/EXCEPTION in debug9.log"; exit 1; fi
 	@echo "test: OK"
 
 # Перегенерировать шрифт VGA (crates/aster-console/src/vga_font.rs) из TTF

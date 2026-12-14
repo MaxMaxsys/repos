@@ -10,7 +10,7 @@ use aster_fs::Cred;
 use core::fmt::Write as _;
 
 pub const TITLE_H: i32 = 30;
-pub const TOP_H: i32 = 28;
+pub const TOP_H: i32 = 26;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AppKind {
@@ -29,11 +29,62 @@ pub const APP_ORDER: [AppKind; 5] = [
     AppKind::About,
 ];
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Theme {
+    Light,
+    Dark,
+    Contrast,
+}
+
+impl Theme {
+    pub fn name(self) -> &'static str {
+        match self {
+            Theme::Light => "light",
+            Theme::Dark => "dark",
+            Theme::Contrast => "contrast",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Theme::Light => "Светлая",
+            Theme::Dark => "Тёмная",
+            Theme::Contrast => "Контрастная",
+        }
+    }
+
+    pub fn about_title(self) -> &'static str {
+        match self {
+            Theme::Light => "Тема: светлая",
+            Theme::Dark => "Тема: тёмная",
+            Theme::Contrast => "Тема: контрастная",
+        }
+    }
+
+    pub fn from_name(s: &str) -> Option<Theme> {
+        match s.trim() {
+            "light" => Some(Theme::Light),
+            "dark" => Some(Theme::Dark),
+            "contrast" => Some(Theme::Contrast),
+            _ => None,
+        }
+    }
+
+    pub fn next(self) -> Theme {
+        match self {
+            Theme::Light => Theme::Dark,
+            Theme::Dark => Theme::Contrast,
+            Theme::Contrast => Theme::Light,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Accent {
     Blue,
     Pink,
     Orange,
+    Purple,
 }
 
 impl Accent {
@@ -42,6 +93,7 @@ impl Accent {
             Accent::Blue => "blue",
             Accent::Pink => "pink",
             Accent::Orange => "orange",
+            Accent::Purple => "purple",
         }
     }
 }
@@ -69,7 +121,7 @@ impl AppKind {
 
     pub fn desc(self) -> &'static str {
         match self {
-            AppKind::Terminal => "команды ядра",
+            AppKind::Terminal => "команды и aster-sh",
             AppKind::Files => "файлы AsterFS",
             AppKind::Notes => "заметки и текст",
             AppKind::Calc => "выражения",
@@ -1154,11 +1206,54 @@ pub const ABOUT_THEME_Y: i32 = 264;
 pub const ABOUT_SWATCH_Y: i32 = 326;
 
 pub fn about_theme_rect(cx: i32, cy: i32) -> (i32, i32, i32, i32) {
-    (cx + 16, cy + ABOUT_THEME_Y, 170, 26)
+    (cx + 16, cy + ABOUT_THEME_Y, 200, 26)
 }
 
 pub fn about_swatch_rect(cx: i32, cy: i32, i: usize) -> (i32, i32, i32, i32) {
     (cx + 16 + i as i32 * 44, cy + ABOUT_SWATCH_Y, 32, 32)
 }
 
-pub const ACCENTS: [Accent; 3] = [Accent::Blue, Accent::Pink, Accent::Orange];
+pub const ACCENTS: [Accent; 4] = [Accent::Blue, Accent::Pink, Accent::Orange, Accent::Purple];
+
+// ---------- Мастер первого запуска (OOBE) и кнопка «Демо» ----------
+
+pub const OOBE_THEMES: [Theme; 3] = [Theme::Light, Theme::Dark, Theme::Contrast];
+
+pub fn oobe_panel(w: i32, h: i32) -> (i32, i32, i32, i32) {
+    let pw = 720.min(w - 80).max(520);
+    let ph = 460.min(h - 80).max(360);
+    ((w - pw) / 2, (h - ph) / 2, pw, ph)
+}
+
+pub fn oobe_back_rect(w: i32, h: i32) -> (i32, i32, i32, i32) {
+    let p = oobe_panel(w, h);
+    (p.0 + 40, p.1 + p.3 - 62, 120, 40)
+}
+
+pub fn oobe_next_rect(w: i32, h: i32) -> (i32, i32, i32, i32) {
+    let p = oobe_panel(w, h);
+    (p.0 + p.2 - 216, p.1 + p.3 - 62, 176, 40)
+}
+
+pub fn oobe_theme_rect(w: i32, h: i32, i: usize) -> (i32, i32, i32, i32) {
+    let p = oobe_panel(w, h);
+    let cw = 196;
+    let gap = 20;
+    let total = 3 * cw + 2 * gap;
+    let x0 = p.0 + (p.2 - total) / 2;
+    (x0 + i as i32 * (cw + gap), p.1 + 144, cw, 190)
+}
+
+pub fn oobe_choice_rect(w: i32, h: i32, i: usize) -> (i32, i32, i32, i32) {
+    let p = oobe_panel(w, h);
+    let cw = 250;
+    let gap = 24;
+    let total = 2 * cw + gap;
+    let x0 = p.0 + (p.2 - total) / 2;
+    (x0 + i as i32 * (cw + gap), p.1 + 150, cw, 136)
+}
+
+pub fn launcher_demo_rect(w: i32, h: i32) -> (i32, i32, i32, i32) {
+    let p = launcher_panel(w, h);
+    (p.0 + p.2 - 128, p.1 + 8, 108, 24)
+}
