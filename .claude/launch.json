@@ -1,0 +1,49 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "aster-os",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "4173",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "/home/max1m328/os"
+      ],
+      "port": 4173
+    },
+    {
+      "name": "aster-live",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "/home/max1m328/os/tools/qemu_web.py",
+        "--port",
+        "4174",
+        "--vnc-display",
+        "7",
+        "--mem",
+        "128M"
+      ],
+      "port": 4174,
+      "url": "http://localhost:4174"
+    },
+    {
+      "name": "aster-live-smooth",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "/home/max1m328/os/tools/qemu_web.py",
+        "--port",
+        "4175",
+        "--vnc-display",
+        "8",
+        "--mem",
+        "128M"
+      ],
+      "port": 4175,
+      "url": "http://localhost:4175"
+    }
+  ]
+}

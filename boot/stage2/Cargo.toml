@@ -1,0 +1,12 @@
+[package]
+name = "aster-stage2"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "stage2"
+path = "src/main.rs"
+
+[dependencies]
+aster-boot-info = { path = "../../crates/aster-boot-info" }
+aster-console = { path = "../../crates/aster-console" }

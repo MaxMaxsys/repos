@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aster OS — живое окно</title>
+<style>
+  :root {
+    --paper: #E8ECE2;
+    --surface: #FAFBF6;
+    --ink: #14171F;
+    --blue: #3646E0;
+    --pink: #E0366B;
+    --yellow: #F0C23C;
+    --muted: #6B7068;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    height: 100%;
+    margin: 0;
+  }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: "JetBrains Mono", ui-monospace, "DejaVu Sans Mono", monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 16px;
+    overflow: hidden;
+  }
+  .stage {
+    position: relative;
+    border: 2px solid var(--ink);
+    box-shadow: 8px 8px 0 var(--blue);
+    background: #000;
+    line-height: 0;
+    max-width: 100%;
+    max-height: calc(100vh - 96px);
+    aspect-ratio: 4 / 3;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    cursor: none;
+    outline: none;
+    background: #000;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    justify-content: center;
+    background: var(--ink);
+    color: var(--paper);
+    border: 2px solid var(--ink);
+    box-shadow: 4px 4px 0 var(--pink);
+    padding: 8px 14px;
+    font-size: 12px;
+    letter-spacing: 0.02em;
+  }
+  .bar b { color: var(--yellow); font-weight: 700; }
+  .dot {
+    width: 9px;
+    height: 9px;
+    display: inline-block;
+    background: var(--pink);
+    margin-right: 6px;
+  }
+  .dot.ok { background: #55FF55; }
+  .hint { color: #B9C0B4; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <canvas id="screen" width="1024" height="768" tabindex="0"></canvas>
+</div>
+<div class="bar">
+  <span><span id="dot" class="dot"></span><b>Aster OS 0.2</b> · Aster Shell 0.2</span>
+  <span id="status">подключение к QEMU…</span>
+  <span class="hint">кликните по экрану · клавиатура работает при любой раскладке хоста · Right Ctrl — RU/EN в ОС</span>
+</div>
+<script>
+(() => {
+  const W = 1024, H = 768;
+  const canvas = document.getElementById('screen');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const img = ctx.createImageData(W, H);
+  const img32 = new Uint32Array(img.data.buffer);
+  const statusEl = document.getElementById('status');
+  const dot = document.getElementById('dot');
+  let connected = false;
+  // Диагностика для живых замеров (частота кадров VNC).
+  window.__aster = { frames: 0, lastFrameAt: 0 };
+
+  // ---------- буфер бинарного потока от VNC ----------
+  let chunks = [];
+  let total = 0;
+  let waiters = [];
+  function pushBytes(u8) {
+    chunks.push(u8);
+    total += u8.length;
+    flushWaiters();
+  }
+  function flushWaiters() {
+    waiters = waiters.filter(w => {
+      if (total >= w.n) {
+        const out = new Uint8Array(w.n);
+        let off = 0;
+        while (off < w.n) {
+          const c = chunks[0];
+          const need = w.n - off;
+          if (c.length <= need) {
+            out.set(c, off);
+            off += c.length;
+            chunks.shift();
+          } else {
+            out.set(c.subarray(0, need), off);
+            chunks[0] = c.subarray(need);
+            off += need;
+          }
+        }
+        total -= w.n;
+        w.resolve(out);
+        return false;
+      }
+      return true;
+    });
+  }
+  function readExact(n) {
+    return new Promise(resolve => {
+      waiters.push({ n, resolve });
+      flushWaiters();
+    });
+  }
+  const u16 = b => (b[0] << 8) | b[1];
+  const u32 = b => ((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0;
+
+  // ---------- RFB-клиент ----------
+  let ws;
+  let pixelBytes = 4;
+  let shifts = { r: 16, g: 8, b: 0 };
+
+  async function connect() {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(proto + '//' + location.host + '/ws');
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = () => {};
+    ws.onclose = () => {
+      connected = false;
+      dot.classList.remove('ok');
+      statusEl.textContent = 'соединение закрыто, переподключение…';
+      setTimeout(connect, 1200);
+    };
+    ws.onerror = () => {};
+    ws.onmessage = ev => {
+      if (ev.data instanceof ArrayBuffer) pushBytes(new Uint8Array(ev.data));
+    };
+    const send = bytes => ws.send(bytes);
+
+    // версия RFB
+    const ver = await readExact(12);
+    send(new TextEncoder().encode('RFB 003.008\n'));
+    const nsec = (await readExact(1))[0];
+    const sec = await readExact(nsec);
+    let secType = 1;
+    for (let i = 0; i < nsec; i++) if (sec[i] === 1) secType = 1;
+    send(new Uint8Array([secType]));
+    // RFB 3.8: SecurityResult приходит всегда, в том числе для типа None
+    const res = await readExact(4);
+    if (u32(res) !== 0) throw new Error('VNC auth failed');
+    send(new Uint8Array([1])); // ClientInit: shared
+    const init = await readExact(24);
+    const width = u16(init.subarray(0, 2));
+    const height = u16(init.subarray(2, 4));
+    const nameLen = u32(init.subarray(20, 24));
+    if (nameLen > 0) await readExact(nameLen);
+    if (width !== W || height !== H) {
+      statusEl.textContent = 'неожиданный размер экрана ' + width + 'x' + height;
+    }
+    canvas.width = width;
+    canvas.height = height;
+
+    // SetPixelFormat: 32bpp, depth 24, little-endian, true color.
+    // Сдвиги R=0, G=8, B=16 дают на проводе байты [R,G,B,0] — тогда кадр
+    // декодируется одним 32-битным OR на пиксель в ImageData (RGBA).
+    const spf = new Uint8Array(20);
+    spf[0] = 0;
+    spf[4] = 32; spf[5] = 24; spf[6] = 0; spf[7] = 1;
+    spf[8] = 0; spf[9] = 255; spf[10] = 0; spf[11] = 255; spf[12] = 0; spf[13] = 255;
+    spf[14] = 0; spf[15] = 8; spf[16] = 16;
+    send(spf);
+
+    // SetEncodings: только Raw (0)
+    send(new Uint8Array([2, 0, 0, 1, 0, 0, 0, 0]));
+
+    const requestUpdate = incremental => {
+      const m = new Uint8Array(10);
+      m[0] = 3; m[1] = incremental ? 1 : 0;
+      m[2] = 0; m[3] = 0; m[4] = 0; m[5] = 0;
+      m[6] = (width >> 8) & 255; m[7] = width & 255;
+      m[8] = (height >> 8) & 255; m[9] = height & 255;
+      send(m);
+    };
+    requestUpdate(false);
+
+    connected = true;
+    dot.classList.add('ok');
+    statusEl.textContent = 'VNC ' + width + '×' + height + ' · ' + (new TextDecoder().decode(init.subarray(24, 24 + Math.min(nameLen, 40))).trim() || 'QEMU');
+
+    while (true) {
+      const type = (await readExact(1))[0];
+      if (type === 0) {
+        // FramebufferUpdate
+        window.__aster.frames++;
+        window.__aster.lastFrameAt = performance.now();
+        await readExact(1);
+        const nrects = u16(await readExact(2));
+        const buf32 = new Uint32Array(img.data.buffer);
+        let bx0 = width, by0 = height, bx1 = 0, by1 = 0;
+        for (let r = 0; r < nrects; r++) {
+          const hdr = await readExact(12);
+          const rx = u16(hdr.subarray(0, 2));
+          const ry = u16(hdr.subarray(2, 4));
+          const rw = u16(hdr.subarray(4, 6));
+          const rh = u16(hdr.subarray(6, 8));
+          const enc = (u32(hdr.subarray(8, 12)));
+          if (enc !== 0) continue;
+          const data = await readExact(rw * rh * 4);
+          const src32 = new Uint32Array(data.buffer, data.byteOffset, rw * rh);
+          for (let row = 0; row < rh; row++) {
+            const d0 = (ry + row) * width + rx;
+            const s0 = row * rw;
+            for (let x = 0; x < rw; x++) {
+              buf32[d0 + x] = src32[s0 + x] | 0xFF000000;
+            }
+          }
+          if (rw > 0 && rh > 0) {
+            bx0 = Math.min(bx0, rx);
+            by0 = Math.min(by0, ry);
+            bx1 = Math.max(bx1, rx + rw);
+            by1 = Math.max(by1, ry + rh);
+          }
+        }
+        // Обновляем в canvas только изменившийся прямоугольник, а не весь экран.
+        if (bx1 > bx0 && by1 > by0) {
+          ctx.putImageData(img, 0, 0, bx0, by0, bx1 - bx0, by1 - by0);
+        }
+        requestUpdate(true);
+      } else if (type === 1) {
+        const hdr = await readExact(5);
+        const n = u16(hdr.subarray(3, 5));
+        await readExact(n * 6);
+      } else if (type === 2) {
+        // Bell
+      } else if (type === 3) {
+        const hdr = await readExact(7);
+        const len = u32(hdr.subarray(3, 7));
+        await readExact(len);
+      } else {
+        throw new Error('unknown RFB message ' + type);
+      }
+    }
+  }
+
+  // ---------- быстрый канал кадров ivshmem (без VNC) ----------
+  // Формат двоичного сообщения: u32 type=1, u32 seq, u32 count,
+  // count * (u16 x, y, w, h), затем пиксели прямоугольников подряд
+  // в формате 0x00RRGGBB (little-endian, байты B,G,R,0).
+  function decodeShmFrame(u8) {
+    if (u8.byteLength < 12) return;
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    if (dv.getUint32(0, true) !== 1) return;
+    const count = dv.getUint32(8, true);
+    let off = 12;
+    const rects = [];
+    for (let i = 0; i < count; i++) {
+      if (off + 8 > u8.byteLength) return;
+      rects.push([
+        dv.getUint16(off, true), dv.getUint16(off + 2, true),
+        dv.getUint16(off + 4, true), dv.getUint16(off + 6, true),
+      ]);
+      off += 8;
+    }
+    for (const [rx, ry, rw, rh] of rects) {
+      const bytes = rw * rh * 4;
+      if (rw === 0 || rh === 0 || off + bytes > u8.byteLength) break;
+      const src32 = new Uint32Array(u8.buffer, u8.byteOffset + off, rw * rh);
+      if (rx >= 0 && ry >= 0 && rx + rw <= W && ry + rh <= H) {
+        for (let row = 0; row < rh; row++) {
+          let d = (ry + row) * W + rx;
+          const s = row * rw;
+          for (let x = 0; x < rw; x++) {
+            const v = src32[s + x];
+            img32[d + x] = (0xFF000000 | ((v & 0xFF) << 16) | (v & 0xFF00) | ((v >>> 16) & 0xFF)) >>> 0;
+          }
+        }
+        ctx.putImageData(img, 0, 0, rx, ry, rw, rh);
+      }
+      off += bytes;
+    }
+    window.__aster.frames++;
+    window.__aster.lastFrameAt = performance.now();
+    if (!connected) {
+      connected = true;
+      dot.classList.add('ok');
+    }
+    statusEl.textContent = 'Aster OS · поток кадров 60 Гц · 1024×768';
+  }
+
+  function connectShm() {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(proto + '//' + location.host + '/ws_fb');
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = () => {
+      statusEl.textContent = 'Aster OS · ожидание кадров…';
+    };
+    ws.onclose = () => {
+      connected = false;
+      dot.classList.remove('ok');
+      statusEl.textContent = 'поток кадров закрыт, переподключение…';
+      setTimeout(connectShm, 800);
+    };
+    ws.onerror = () => {};
+    ws.onmessage = ev => {
+      if (ev.data instanceof ArrayBuffer) decodeShmFrame(new Uint8Array(ev.data));
+    };
+  }
+
+  // ---------- ввод: мышь через монитор QEMU, клавиатура через sendkey ----------
+  // События уходят строго по очереди: перемещения курсора схлопываются до
+  // одного ожидающего, нажатия и клавиши не теряются. Иначе параллельные
+  // fetch-запросы могут прийти на сервер в другом порядке, и перетаскивание
+  // обрывается раньше времени.
+  let dragging = false;
+  const queue = [];
+  let busy = false;
+  function enqueue(url, isMove = false) {
+    if (isMove && queue.length && queue[queue.length - 1].move) {
+      queue[queue.length - 1].url = url;
+    } else {
+      queue.push({ url, move: isMove });
+    }
+    pump();
+  }
+  function pump() {
+    if (busy || !queue.length) return;
+    busy = true;
+    const item = queue.shift();
+    fetch(item.url).catch(() => {}).finally(() => {
+      busy = false;
+      pump();
+    });
+  }
+  function sendMouse(x, y) {
+    enqueue('/mouse?x=' + Math.round(x) + '&y=' + Math.round(y), true);
+  }
+  function clientPos(clientX, clientY) {
+    const r = canvas.getBoundingClientRect();
+    const x = Math.max(0, Math.min(W - 1, Math.floor((clientX - r.left) * W / r.width)));
+    const y = Math.max(0, Math.min(H - 1, Math.floor((clientY - r.top) * H / r.height)));
+    return [x, y];
+  }
+  canvas.addEventListener('mousemove', ev => {
+    if (!dragging) {
+      const [x, y] = clientPos(ev.clientX, ev.clientY);
+      sendMouse(x, y);
+    }
+  });
+  window.addEventListener('mousemove', ev => {
+    if (dragging) {
+      const [x, y] = clientPos(ev.clientX, ev.clientY);
+      sendMouse(x, y);
+    }
+  });
+  canvas.addEventListener('mousedown', ev => {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    canvas.focus();
+    dragging = true;
+    const [x, y] = clientPos(ev.clientX, ev.clientY);
+    // Позиция и нажатие уходят одним запросом, чтобы клик не промахнулся.
+    enqueue('/button?down=1&x=' + x + '&y=' + y);
+  });
+  window.addEventListener('mouseup', ev => {
+    if (ev.button !== 0) return;
+    if (!dragging) return;
+    dragging = false;
+    const [x, y] = clientPos(ev.clientX, ev.clientY);
+    enqueue('/button?down=0&x=' + x + '&y=' + y);
+  });
+  canvas.addEventListener('contextmenu', ev => ev.preventDefault());
+  // Колесо мыши: прокрутка активного окна (PgUp/PgDn) с небольшим антидребезгом.
+  let wheelAt = 0;
+  canvas.addEventListener('wheel', ev => {
+    ev.preventDefault();
+    const now = performance.now();
+    if (now - wheelAt < 70 || Math.abs(ev.deltaY) < 1) return;
+    wheelAt = now;
+    enqueue('/key?name=' + (ev.deltaY < 0 ? 'pgup' : 'pgdn'));
+  }, { passive: false });
+
+  // Физические клавиши (ev.code), а не символы (ev.key): ввод работает
+  // независимо от раскладки хоста, раскладку выбирает сама Aster OS.
+  const CODE_MAP = {
+    KeyA: 'a', KeyB: 'b', KeyC: 'c', KeyD: 'd', KeyE: 'e', KeyF: 'f', KeyG: 'g',
+    KeyH: 'h', KeyI: 'i', KeyJ: 'j', KeyK: 'k', KeyL: 'l', KeyM: 'm', KeyN: 'n',
+    KeyO: 'o', KeyP: 'p', KeyQ: 'q', KeyR: 'r', KeyS: 's', KeyT: 't', KeyU: 'u',
+    KeyV: 'v', KeyW: 'w', KeyX: 'x', KeyY: 'y', KeyZ: 'z',
+    Digit1: '1', Digit2: '2', Digit3: '3', Digit4: '4', Digit5: '5',
+    Digit6: '6', Digit7: '7', Digit8: '8', Digit9: '9', Digit0: '0',
+    Minus: 'minus', Equal: 'equal', BracketLeft: 'bracket_left',
+    BracketRight: 'bracket_right', Backslash: 'backslash', Semicolon: 'semicolon',
+    Quote: 'apostrophe', Backquote: 'grave_accent', Comma: 'comma', Period: 'dot',
+    Slash: 'slash', Space: 'spc', Enter: 'ret', NumpadEnter: 'ret',
+    Backspace: 'backspace', Tab: 'tab', Escape: 'esc', Delete: 'delete',
+    ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+    Home: 'home', End: 'end', PageUp: 'pgup', PageDown: 'pgdn',
+    ControlRight: 'ctrl_r', CapsLock: 'caps_lock',
+    NumpadAdd: 'kp_add', NumpadSubtract: 'kp_subtract',
+    NumpadMultiply: 'kp_multiply', NumpadDivide: 'kp_divide', NumpadDecimal: 'kp_decimal',
+    Numpad0: 'kp_0', Numpad1: 'kp_1', Numpad2: 'kp_2', Numpad3: 'kp_3', Numpad4: 'kp_4',
+    Numpad5: 'kp_5', Numpad6: 'kp_6', Numpad7: 'kp_7', Numpad8: 'kp_8', Numpad9: 'kp_9',
+  };
+  const NO_SHIFT = new Set([
+    'ret', 'backspace', 'tab', 'esc', 'delete', 'up', 'down', 'left', 'right',
+    'home', 'end', 'pgup', 'pgdn', 'spc', 'ctrl_r', 'caps_lock',
+  ]);
+  function keyName(ev) {
+    if (ev.ctrlKey && ev.code === 'KeyL') return 'ctrl-l';
+    if (ev.ctrlKey || ev.altKey || ev.metaKey) return null;
+    const base = CODE_MAP[ev.code];
+    if (!base) return null;
+    if (ev.shiftKey && !NO_SHIFT.has(base)) return 'shift-' + base;
+    return base;
+  }
+  window.addEventListener('keydown', ev => {
+    if (!connected) return;
+    const name = keyName(ev);
+    if (!name) return;
+    ev.preventDefault();
+    enqueue('/key?name=' + encodeURIComponent(name));
+  });
+
+  canvas.focus();
+  (async () => {
+    let shm = false;
+    try {
+      const cfg = await fetch('/config').then(r => r.json());
+      shm = !!cfg.shm;
+    } catch (e) {}
+    if (shm) {
+      connectShm();
+      return;
+    }
+    connect().catch(err => {
+      statusEl.textContent = 'ошибка VNC: ' + err.message;
+      console.error(err);
+    });
+  })();
+})();
+</script>
+</body>
+</html>

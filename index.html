@@ -1,0 +1,2504 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aster OS — рабочая станция</title>
+<meta name="description" content="Aster OS — визуальный прототип операционной системы: рабочий стол, лаунчер, окна, файлы, терминал и настройки в одном HTML-файле.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Unbounded:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ============================================================
+   ASTER OS · дизайн-система
+   Бумага, чернила и два печатных цвета. Жёсткие офсетные тени,
+   толстые контуры, крупная геометрическая типографика.
+   ============================================================ */
+:root{
+  --font-display:'Unbounded',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --font-ui:'Golos Text',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --font-mono:'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;
+
+  --paper:#E8ECE2;
+  --surface:#FAFBF6;
+  --surface-2:#EEF1E8;
+  --ink:#14171F;
+  --ink-soft:#464C5C;
+  --ink-mute:#7C8394;
+  --edge:#14171F;
+  --line:rgba(20,23,31,.16);
+  --hard:#14171F;
+  --hard-soft:rgba(20,23,31,.24);
+
+  --accent:#3646E0;
+  --accent-2:#E0366B;
+  --accent-ink:#FAFBF6;
+
+  --pink:#E0366B;
+  --yellow:#F4B93E;
+  --teal:#1D9E8F;
+
+  --topbar-bg:#14171F;
+  --topbar-fg:#E9EDE3;
+  --topbar-line:rgba(255,255,255,.16);
+  --dock-bg:#FAFBF6;
+}
+html[data-theme="dark"]{
+  --paper:#0F1219;
+  --surface:#191E2B;
+  --surface-2:#212838;
+  --ink:#E9EDE3;
+  --ink-soft:#B3BAC9;
+  --ink-mute:#7E869A;
+  --edge:#D5DACD;
+  --line:rgba(233,237,227,.15);
+  --hard:#03050A;
+  --hard-soft:rgba(0,0,0,.55);
+  --accent:#6F7FFF;
+  --accent-2:#FF5C8A;
+  --accent-ink:#0B0E16;
+  --topbar-bg:#03050A;
+  --topbar-fg:#E9EDE3;
+  --topbar-line:rgba(255,255,255,.14);
+  --dock-bg:#191E2B;
+}
+
+*,*::before,*::after{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden}
+body{
+  font-family:var(--font-ui);
+  font-size:15px;
+  line-height:1.45;
+  color:var(--ink);
+  background:var(--paper);
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input,textarea{font:inherit;color:inherit}
+h1,h2,h3,p{margin:0}
+:focus-visible{outline:2.5px solid var(--accent);outline-offset:2px;border-radius:6px}
+[hidden]{display:none !important}
+::selection{background:var(--accent);color:var(--accent-ink)}
+*{scrollbar-width:thin;scrollbar-color:var(--ink-mute) transparent}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background-color:var(--ink-mute)}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+#screen{position:fixed;inset:0;overflow:hidden}
+
+/* ---------- кнопки ---------- */
+.btn{
+  display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 12px;
+  border:2px solid var(--edge);border-radius:10px;background:var(--surface);
+  font-size:13.5px;font-weight:600;color:var(--ink);white-space:nowrap;
+  transition:transform .12s ease,box-shadow .12s ease,background .12s ease;
+}
+.btn svg{width:15px;height:15px;flex:none}
+.btn:hover{transform:translate(-1px,-1px);box-shadow:2px 2px 0 var(--hard)}
+.btn:active{transform:none;box-shadow:none}
+.btn[disabled]{opacity:.35;pointer-events:none}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--edge)}
+.btn.danger:hover{background:var(--pink);color:#fff;border-color:var(--ink)}
+.icon-btn{
+  width:34px;height:34px;border-radius:10px;display:grid;place-items:center;
+  color:var(--ink);border:2px solid transparent;flex:none;transition:background .12s;
+}
+.icon-btn svg{width:17px;height:17px}
+.icon-btn:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.icon-btn[disabled]{opacity:.35;pointer-events:none}
+.kbd{
+  font-family:var(--font-mono);font-size:11.5px;border:1.5px solid var(--line);
+  border-radius:6px;padding:3px 7px;color:var(--ink-mute);background:var(--surface-2);white-space:nowrap;
+}
+.flex1{flex:1}
+
+/* ---------- рабочий стол и обои ---------- */
+#desktop{position:absolute;inset:0;z-index:1;overflow:hidden}
+#wallpaper{position:absolute;inset:0;background:var(--paper);transition:background .35s ease}
+#wallpaper svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.wp{display:none}
+#wallpaper[data-wp="orbit"] .wp-orbit{display:block}
+#wallpaper[data-wp="rule"] .wp-rule{display:block}
+#wallpaper[data-wp="eclipse"] .wp-eclipse{display:block}
+.wp-blend{mix-blend-mode:multiply}
+html[data-theme="dark"] .wp-blend{mix-blend-mode:screen}
+.grain{
+  position:absolute;inset:0;pointer-events:none;opacity:.5;mix-blend-mode:multiply;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.35'/%3E%3C/svg%3E");
+}
+html[data-theme="dark"] .grain{mix-blend-mode:soft-light;opacity:.4}
+
+/* ---------- верхняя панель ---------- */
+#topbar{
+  position:absolute;top:0;left:0;right:0;height:44px;z-index:60;
+  display:flex;align-items:center;gap:6px;padding:0 10px 0 8px;
+  background:var(--topbar-bg);color:var(--topbar-fg);
+  border-bottom:2px solid var(--topbar-bg);
+}
+.tb-launch{
+  width:34px;height:34px;border-radius:10px;background:var(--accent);color:var(--accent-ink);
+  display:grid;place-items:center;flex:none;transition:transform .15s ease;
+}
+.tb-launch svg{width:18px;height:18px;transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+.tb-launch:hover svg{transform:rotate(90deg)}
+.tb-launch:active{transform:scale(.94)}
+.brand{
+  font-family:var(--font-display);font-weight:700;font-size:13px;letter-spacing:.16em;
+  padding:0 6px 0 5px;color:var(--topbar-fg);
+}
+.tb-sep{width:2px;height:18px;border-radius:2px;background:var(--topbar-line);margin:0 4px;flex:none}
+.tb-app{font-size:13.5px;font-weight:500;color:var(--topbar-fg);opacity:.82;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.tb-right{margin-left:auto;display:flex;align-items:center;gap:4px;flex:none}
+.tb-btn{height:32px;min-width:32px;padding:0 8px;border-radius:9px;display:grid;place-items:center;color:var(--topbar-fg);opacity:.85;transition:background .12s,opacity .12s}
+.tb-btn:hover{background:rgba(255,255,255,.12);opacity:1}
+.tb-btn svg{width:17px;height:17px}
+.tb-power:hover{background:var(--pink)}
+html[data-theme="light"] .ic-moon{display:none}
+html[data-theme="dark"] .ic-sun{display:none}
+.tb-clock{font-family:var(--font-mono);font-size:12.5px;font-weight:500;letter-spacing:.02em;padding:0 8px;color:var(--topbar-fg);white-space:nowrap}
+
+.desk-hint{
+  position:absolute;left:18px;bottom:18px;z-index:15;pointer-events:none;
+  font-family:var(--font-mono);font-size:11.5px;letter-spacing:.04em;
+  color:var(--ink);opacity:.5;
+}
+
+/* ---------- контекстные меню ---------- */
+.menu{
+  position:absolute;z-index:120;min-width:224px;background:var(--surface);color:var(--ink);
+  border:2px solid var(--edge);border-radius:14px;box-shadow:5px 5px 0 var(--hard);
+  padding:6px;display:flex;flex-direction:column;animation:menuIn .12s ease-out;
+}
+@keyframes menuIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.menu-item{
+  display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:9px;
+  font-size:14px;font-weight:500;text-align:left;width:100%;color:var(--ink);white-space:nowrap;
+}
+.menu-item svg{width:16px;height:16px;flex:none;color:var(--ink-soft)}
+.menu-item:hover{background:var(--surface-2)}
+.menu-item:hover svg{color:var(--ink)}
+.menu-item.danger{color:var(--pink)}
+.menu-item.danger svg{color:var(--pink)}
+.menu-item.danger:hover{background:var(--pink);color:#fff}
+.menu-item.danger:hover svg{color:#fff}
+.menu-sep{height:2px;background:var(--line);margin:5px 6px;border-radius:2px}
+#powerMenu{top:50px;right:10px}
+
+/* ---------- окна ---------- */
+#windows{position:absolute;inset:44px 0 0 0;z-index:20;pointer-events:none}
+.win{
+  position:absolute;display:flex;flex-direction:column;pointer-events:auto;
+  background:var(--surface);color:var(--ink);
+  border:2px solid var(--edge);border-radius:16px;overflow:hidden;
+  min-width:280px;min-height:180px;
+  box-shadow:4px 4px 0 var(--hard-soft);
+  animation:winIn .18s cubic-bezier(.2,.8,.2,1);
+}
+@keyframes winIn{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+.win.focused{box-shadow:6px 6px 0 var(--hard)}
+.win.max{border-radius:0;box-shadow:none}
+.win-bar{
+  height:44px;flex:none;display:flex;align-items:center;gap:10px;padding:0 12px;
+  border-bottom:2px solid var(--edge);background:var(--surface);
+  user-select:none;touch-action:none;cursor:grab;
+}
+.win-bar:active{cursor:grabbing}
+.win:not(.focused) .win-bar{background:var(--surface-2)}
+.win-dots{display:flex;gap:6px;flex:none}
+.wdot{
+  width:22px;height:22px;border-radius:7px;border:2px solid var(--edge);
+  display:grid;place-items:center;background:var(--surface);color:var(--ink);
+  transition:background .12s,color .12s;
+}
+.wdot svg{width:11px;height:11px}
+.wdot.close:hover{background:var(--pink);color:#fff}
+.wdot.min:hover{background:var(--yellow);color:#14171F}
+.wdot.maxb:hover{background:var(--accent);color:var(--accent-ink)}
+.win-title{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;min-width:0;pointer-events:none}
+.win-title .chip{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;flex:none}
+.win-title .chip svg{width:14px;height:14px}
+.win-title .wt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.win-body{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;position:relative;background:var(--surface)}
+
+/* ---------- док ---------- */
+#dock{
+  position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:60;
+  display:flex;align-items:center;gap:6px;padding:8px 10px;
+  background:var(--dock-bg);border:2px solid var(--edge);border-radius:20px;
+  box-shadow:5px 5px 0 var(--hard);
+}
+.dock-item{
+  position:relative;width:50px;height:50px;border-radius:14px;display:grid;place-items:center;
+  transition:transform .16s cubic-bezier(.2,.8,.2,1);flex:none;
+}
+.dock-item:hover{transform:translateY(-6px)}
+.dock-item svg{width:25px;height:25px}
+.dock-item::after{
+  content:"";position:absolute;left:50%;bottom:-6px;width:6px;height:3px;border-radius:2px;
+  background:var(--ink);transform:translateX(-50%);opacity:0;transition:opacity .15s,width .15s;
+}
+.dock-item[data-open="true"]::after{opacity:.55}
+.dock-item[data-focused="true"]::after{opacity:1;width:16px;background:var(--accent)}
+.dock-item[data-min="true"]::after{opacity:.3}
+.dock-item .tip{
+  position:absolute;bottom:calc(100% + 12px);left:50%;transform:translateX(-50%) translateY(4px);
+  background:var(--ink);color:var(--paper);border-radius:8px;padding:5px 10px;
+  font-family:var(--font-ui);font-size:12.5px;font-weight:600;white-space:nowrap;
+  opacity:0;pointer-events:none;transition:opacity .14s,transform .14s;
+}
+.dock-item:hover .tip{opacity:1;transform:translateX(-50%) translateY(0)}
+.dock-sep{width:2px;height:34px;border-radius:2px;background:var(--line);margin:0 4px;flex:none}
+.dock-launch{background:var(--surface-2);color:var(--ink);border:2px solid var(--edge)}
+.dock-launch svg{transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+.dock-launch:hover svg{transform:rotate(90deg)}
+
+/* ---------- лаунчер ---------- */
+#launcher{
+  position:absolute;inset:0;z-index:100;display:flex;justify-content:center;align-items:flex-start;
+  padding:clamp(56px,11vh,120px) 20px 20px;
+  background:color-mix(in srgb,var(--paper) 62%,transparent);
+  backdrop-filter:blur(16px) saturate(1.1);-webkit-backdrop-filter:blur(16px) saturate(1.1);
+  animation:fadeIn .16s ease-out;
+}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+.launcher-panel{width:min(860px,100%);color:var(--ink)}
+.launcher-search{
+  display:flex;align-items:center;gap:12px;height:62px;padding:0 18px;
+  background:var(--surface);border:2px solid var(--edge);border-radius:16px;
+  box-shadow:5px 5px 0 var(--hard);transition:box-shadow .16s,border-color .16s;
+}
+.launcher-search:focus-within{box-shadow:7px 7px 0 var(--hard);border-color:var(--accent)}
+.launcher-search > svg{width:22px;height:22px;flex:none;color:var(--ink-soft)}
+.launcher-search input{
+  flex:1;min-width:0;border:0;background:none;outline:none;height:100%;
+  font-size:19px;font-weight:500;color:var(--ink);
+}
+.launcher-search input::placeholder{color:var(--ink-mute)}
+.launcher-grid{margin-top:18px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.launch-tile{
+  display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-height:132px;padding:16px;
+  background:var(--surface);border:2px solid var(--edge);border-radius:16px;
+  box-shadow:3px 3px 0 var(--hard-soft);text-align:left;
+  transition:transform .14s ease,box-shadow .14s ease;
+}
+.launch-tile:hover,.launch-tile.active{transform:translate(-2px,-2px);box-shadow:5px 5px 0 var(--hard)}
+.launch-tile .ico{width:46px;height:46px;border-radius:13px;display:grid;place-items:center;margin-bottom:10px;flex:none}
+.launch-tile .ico svg{width:24px;height:24px}
+.launch-tile b{font-size:15px;font-weight:600;line-height:1.25}
+.launch-tile small{font-size:12.5px;color:var(--ink-mute);line-height:1.3}
+.launcher-empty{
+  grid-column:1/-1;padding:36px 16px;text-align:center;color:var(--ink-soft);font-size:15px;
+  background:var(--surface);border:2px dashed var(--edge);border-radius:16px;
+}
+.launcher-foot{
+  margin-top:18px;display:flex;justify-content:space-between;align-items:center;gap:12px;
+  font-size:13px;color:var(--ink-soft);
+}
+
+/* ---------- тосты ---------- */
+#toasts{
+  position:absolute;left:50%;bottom:96px;transform:translateX(-50%);z-index:130;
+  display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none;
+}
+.toast{
+  background:var(--ink);color:var(--paper);padding:9px 16px;border-radius:10px;
+  font-size:13.5px;font-weight:500;box-shadow:3px 3px 0 var(--accent);white-space:nowrap;
+  animation:toastIn .2s cubic-bezier(.2,.8,.2,1);transition:opacity .25s,transform .25s;
+}
+@keyframes toastIn{from{opacity:0;transform:translateY(8px) scale(.96)}to{opacity:1;transform:none}}
+.toast.out{opacity:0;transform:translateY(6px)}
+
+/* ---------- экран блокировки ---------- */
+#lock{
+  --l-bg:#11141C;--l-fg:#EDF0E7;--l-mute:#8B92A6;--l-paper:#EDF0E7;--l-ink:#14171F;
+  position:absolute;inset:0;z-index:90;background:var(--l-bg);color:var(--l-fg);
+  display:grid;grid-template-columns:1.1fr .9fr;overflow:hidden;
+  transition:opacity .3s ease,transform .3s ease;
+}
+#lock.leaving{opacity:0;transform:scale(1.02);pointer-events:none}
+.lock-left{
+  position:relative;z-index:2;display:flex;flex-direction:column;justify-content:space-between;
+  padding:clamp(28px,5vw,60px);
+}
+.lock-brand{display:flex;align-items:center;gap:12px;font-family:var(--font-display);font-weight:700;font-size:15px;letter-spacing:.22em}
+.lock-brand .mark{width:34px;height:34px;border-radius:10px;background:var(--yellow);color:var(--l-ink);display:grid;place-items:center;flex:none}
+.lock-brand .mark svg{width:18px;height:18px}
+.lock-clockwrap{padding:8px 0}
+.lock-time{
+  font-family:var(--font-display);font-weight:600;letter-spacing:-.03em;line-height:.92;
+  font-size:clamp(64px,11vw,156px);color:var(--l-fg);white-space:nowrap;
+}
+.lock-date{font-size:clamp(18px,2vw,24px);font-weight:500;margin-top:14px;color:var(--l-fg);opacity:.88}
+.lock-meta{font-family:var(--font-mono);font-size:12.5px;letter-spacing:.08em;color:var(--l-mute)}
+.lock-right{position:relative;display:grid;place-items:center;padding:32px;overflow:hidden}
+.lock-disc{position:absolute;border-radius:50%;pointer-events:none}
+.lock-disc-a{width:min(46vw,560px);aspect-ratio:1;background:#3646E0;right:-16%;top:4%}
+.lock-disc-b{width:min(34vw,420px);aspect-ratio:1;background:#E0366B;right:12%;bottom:-12%;mix-blend-mode:screen}
+.lock-dots{
+  position:absolute;inset:0;pointer-events:none;
+  background-image:radial-gradient(rgba(237,240,231,.2) 1.5px,transparent 1.6px);
+  background-size:14px 14px;
+  -webkit-mask-image:linear-gradient(100deg,transparent 10%,#000 70%);
+  mask-image:linear-gradient(100deg,transparent 10%,#000 70%);
+}
+.lock-card{
+  position:relative;z-index:2;width:min(350px,88%);display:flex;flex-direction:column;align-items:center;
+  text-align:center;padding:28px 26px 22px;background:var(--l-paper);color:var(--l-ink);
+  border:2px solid #0B0D12;border-radius:18px;box-shadow:8px 8px 0 #E0366B;
+}
+.lock-avatar{
+  width:62px;height:62px;border-radius:50%;background:var(--yellow);color:#14171F;
+  border:2px solid #14171F;box-shadow:3px 3px 0 #14171F;display:grid;place-items:center;
+}
+.lock-avatar svg{width:28px;height:28px}
+.lock-user{font-family:var(--font-display);font-weight:600;font-size:20px;margin-top:14px}
+.lock-role{font-family:var(--font-mono);font-size:11.5px;letter-spacing:.06em;color:#6C7282;margin-top:2px}
+.lock-card input{
+  width:100%;height:46px;margin-top:16px;padding:0 14px;border:2px solid #14171F;border-radius:11px;
+  background:#fff;color:#14171F;font-size:15px;outline:none;
+}
+.lock-card input::placeholder{color:#8A90A0}
+.lock-card input:focus{box-shadow:3px 3px 0 #3646E0}
+.lock-card .btn-primary{
+  width:100%;height:46px;margin-top:10px;background:#3646E0;color:#FAFBF6;
+  border:2px solid #14171F;border-radius:11px;font-weight:700;font-size:15px;
+  box-shadow:3px 3px 0 #14171F;transition:transform .12s ease,box-shadow .12s ease;
+}
+.lock-card .btn-primary:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 #14171F}
+.lock-card .btn-primary:active{transform:none;box-shadow:none}
+.lock-hint{font-size:12px;line-height:1.45;color:#6C7282;margin-top:12px}
+
+/* ---------- загрузка ---------- */
+#boot{
+  position:absolute;inset:0;z-index:95;background:#0F1218;color:#E9EDE3;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+  transition:opacity .34s ease;
+}
+#boot.leaving{opacity:0}
+.boot-mark{width:64px;height:64px;color:#5B6CFF;animation:bootSpin 9s linear infinite}
+.boot-mark svg{width:100%;height:100%}
+@keyframes bootSpin{to{transform:rotate(360deg)}}
+.boot-word{font-family:var(--font-display);font-weight:800;font-size:34px;letter-spacing:.3em;padding-left:.3em;margin-top:6px}
+.boot-sub{font-family:var(--font-mono);font-size:12.5px;color:#8A92A6}
+.boot-bar{width:220px;height:6px;border-radius:6px;background:#222738;overflow:hidden;margin-top:10px}
+.boot-bar i{display:block;height:100%;width:0;background:#E0366B;border-radius:6px;transition:width .34s linear}
+.boot-log{
+  position:absolute;left:24px;bottom:22px;display:flex;flex-direction:column;gap:4px;
+  font-family:var(--font-mono);font-size:11.5px;color:#6C7488;
+}
+.boot-log div::before{content:"› ";color:#E0366B}
+
+/* ---------- выключение ---------- */
+#shutdown{
+  position:absolute;inset:0;z-index:96;background:#0F1218;color:#E9EDE3;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+  text-align:center;padding:24px;animation:fadeIn .3s ease;
+}
+.sd-icon{width:76px;height:76px;border-radius:50%;border:2px solid #E9EDE3;display:grid;place-items:center;color:#E0366B;margin-bottom:8px}
+.sd-icon svg{width:32px;height:32px}
+.sd-title{font-family:var(--font-display);font-weight:600;font-size:24px}
+.sd-sub{font-size:14.5px;color:#8A92A6;max-width:44ch;line-height:1.55}
+.sd-icon + .sd-title{margin-top:4px}
+#shutdown .btn{
+  margin-top:12px;height:44px;padding:0 22px;background:#E0366B;color:#fff;border-color:#E9EDE3;
+  box-shadow:4px 4px 0 #E9EDE3;font-size:15px;
+}
+#shutdown .btn:hover{box-shadow:5px 5px 0 #E9EDE3}
+
+/* ---------- приветствие ---------- */
+.welcome{padding:24px 26px 22px;overflow:auto;display:flex;flex-direction:column;gap:13px;height:100%}
+.w-kicker{
+  font-family:var(--font-mono);font-size:12px;letter-spacing:.04em;color:var(--accent);
+  display:flex;align-items:center;gap:8px;
+}
+.w-kicker::before{content:"";width:8px;height:8px;background:var(--accent);border-radius:2px}
+.w-title{font-family:var(--font-display);font-weight:600;font-size:clamp(21px,3vw,29px);line-height:1.16;letter-spacing:-.01em}
+.w-lead{font-size:14.5px;line-height:1.55;color:var(--ink-soft);max-width:64ch}
+.w-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.w-card{
+  border:2px solid var(--edge);border-radius:12px;padding:10px 13px;background:var(--surface-2);
+  display:flex;flex-direction:column;gap:3px;
+}
+.w-card b{font-family:var(--font-display);font-weight:600;font-size:13px}
+.w-card span{font-size:13.5px;line-height:1.5;color:var(--ink-soft)}
+.w-card code{
+  font-family:var(--font-mono);font-size:12.5px;background:var(--surface);
+  border:1.5px solid var(--line);border-radius:5px;padding:0 5px;
+}
+.w-foot{display:flex;align-items:center;gap:12px;margin-top:auto;padding-top:6px}
+.w-tip{font-size:13px;color:var(--ink-mute)}
+
+/* ---------- общие боковые панели приложений ---------- */
+.side-head{font-family:var(--font-mono);font-size:11.5px;letter-spacing:.06em;color:var(--ink-mute);padding:2px 8px 8px}
+.side-item{
+  display:flex;align-items:center;gap:9px;padding:9px 10px;border-radius:10px;
+  font-size:14px;font-weight:500;color:var(--ink-soft);text-align:left;width:100%;
+  transition:background .12s,color .12s;
+}
+.side-item svg{width:17px;height:17px;flex:none}
+.side-item:hover{background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}
+.side-item.active{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.side-item.active:hover{background:var(--accent);color:var(--accent-ink)}
+
+/* ---------- файлы ---------- */
+.files{display:grid;grid-template-columns:186px minmax(0,1fr);height:100%;min-height:0}
+.files-side{
+  background:var(--surface-2);border-right:2px solid var(--edge);
+  padding:14px 10px;display:flex;flex-direction:column;gap:3px;overflow:auto;
+}
+.files-main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.files-bar{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:2px solid var(--edge);flex:none}
+.crumbs{display:flex;align-items:center;gap:2px;font-family:var(--font-mono);font-size:12.5px;min-width:0;overflow:hidden}
+.crumb{
+  padding:5px 8px;border-radius:8px;color:var(--ink-soft);white-space:nowrap;
+  display:flex;align-items:center;gap:6px;flex:none;
+}
+.crumb:hover{background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}
+.crumb.last{color:var(--ink);font-weight:600}
+.crumb svg{width:15px;height:15px}
+.crumb-sep{color:var(--ink-mute);font-size:11px;flex:none}
+.files-grid{
+  flex:1;min-height:0;overflow:auto;padding:14px;outline:none;
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px;align-content:start;
+}
+.fitem{
+  position:relative;display:flex;flex-direction:column;align-items:center;gap:9px;
+  padding:14px 8px 10px;border-radius:12px;border:2px solid transparent;
+  user-select:none;cursor:default;min-width:0;transition:background .1s;
+}
+.fitem:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.fitem.sel{border-color:var(--edge);background:var(--surface-2);box-shadow:3px 3px 0 var(--hard)}
+.ficon{
+  width:52px;height:52px;display:grid;place-items:center;position:relative;border-radius:12px;flex:none;
+}
+.ficon svg{width:28px;height:28px}
+.ficon.dir{background:color-mix(in srgb,var(--accent) 16%,var(--surface));color:var(--accent)}
+.ficon.file{background:var(--surface-2);border:2px solid var(--edge);color:var(--ink-soft)}
+.ficon.file svg{width:22px;height:22px;margin-top:-6px}
+.fext{
+  position:absolute;right:-7px;bottom:-6px;background:var(--ink);color:var(--paper);
+  font-family:var(--font-mono);font-size:9px;font-weight:700;letter-spacing:.03em;
+  padding:2px 4px;border-radius:5px;line-height:1.2;
+}
+.fname{
+  font-size:13px;font-weight:500;line-height:1.3;text-align:center;word-break:break-word;max-width:100%;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+.frename{
+  width:100%;font:inherit;font-size:13px;font-weight:600;text-align:center;
+  border:2px solid var(--accent);border-radius:7px;padding:3px 4px;background:var(--surface);outline:none;
+}
+.files-empty{
+  grid-column:1/-1;display:flex;flex-direction:column;align-items:center;gap:8px;
+  padding:56px 20px;color:var(--ink-soft);text-align:center;
+}
+.files-empty svg{width:34px;height:34px;color:var(--ink-mute)}
+.files-empty b{font-family:var(--font-display);font-weight:600;font-size:15px;color:var(--ink)}
+.files-empty span{font-size:13.5px}
+.files-status{
+  flex:none;border-top:2px solid var(--edge);padding:7px 14px;
+  font-family:var(--font-mono);font-size:11.5px;color:var(--ink-mute);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+
+/* ---------- терминал ---------- */
+.term{display:flex;flex-direction:column;height:100%;min-height:0;background:var(--surface);font-family:var(--font-mono);cursor:text}
+.term-out{flex:1;min-height:0;overflow-y:auto;padding:14px 16px 6px;font-size:13px;line-height:1.65}
+.term-line{display:flex;gap:8px;align-items:baseline;padding:8px 16px 14px;flex:none}
+.term-prompt-static{font-size:13px;white-space:nowrap;flex:none}
+.term-in{
+  flex:1;min-width:40px;border:0;background:none;outline:none;
+  font-family:var(--font-mono);font-size:13px;line-height:1.65;color:var(--ink);caret-color:var(--accent);
+}
+.t-row{white-space:pre-wrap;word-break:break-word}
+.t-row.gap{margin-top:8px}
+.t-pre{margin:0;white-space:pre-wrap;font:inherit;color:var(--ink-soft)}
+.t-dir{color:var(--accent);font-weight:600}
+.t-file{color:var(--ink-soft)}
+.t-err{color:var(--pink)}
+.t-dim{color:var(--ink-mute)}
+.t-ok{color:var(--teal);font-weight:600}
+.t-p{color:var(--accent);font-weight:600}
+.t-cmd{color:var(--ink)}
+.t-ls{display:flex;flex-wrap:wrap;gap:2px 20px}
+.t-fetch{display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap}
+.t-logo{color:var(--accent);white-space:pre;line-height:1.25;margin:0}
+.t-info{display:flex;flex-direction:column;gap:1px;font-size:12.5px}
+.t-info b{color:var(--accent);font-weight:700}
+.t-key{color:var(--ink-mute);display:inline-block;min-width:112px}
+
+/* ---------- заметки ---------- */
+.notes{display:grid;grid-template-columns:214px minmax(0,1fr);height:100%;min-height:0}
+.notes-side{background:var(--surface-2);border-right:2px solid var(--edge);display:flex;flex-direction:column;min-height:0}
+.notes-head{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:12px 10px 8px 16px;flex:none;
+}
+.notes-head span{font-family:var(--font-display);font-weight:600;font-size:14px}
+.notes-list{flex:1;min-height:0;overflow:auto;padding:2px 8px 10px;display:flex;flex-direction:column;gap:3px}
+.note-item{
+  display:flex;flex-direction:column;gap:3px;padding:10px 11px;border-radius:10px;text-align:left;width:100%;
+  border:2px solid transparent;transition:background .12s;
+}
+.note-item:hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.note-item.active{background:var(--surface);border-color:var(--edge);box-shadow:3px 3px 0 var(--hard)}
+.note-item b{font-size:13.5px;font-weight:600;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.note-item small{font-family:var(--font-mono);font-size:10.5px;color:var(--ink-mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.notes-main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.notes-bar{
+  display:flex;align-items:center;gap:10px;padding:8px 10px 8px 18px;
+  border-bottom:2px solid var(--edge);flex:none;min-height:52px;
+}
+.notes-title{font-family:var(--font-display);font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.notes-state{font-family:var(--font-mono);font-size:11.5px;color:var(--teal);margin-left:auto;flex:none}
+.notes-area{
+  flex:1;min-height:0;width:100%;border:0;background:var(--surface);resize:none;outline:none;
+  padding:20px 22px 24px;font-size:15px;line-height:1.68;color:var(--ink);
+}
+.notes-area::placeholder{color:var(--ink-mute)}
+.notes-area[disabled]{background:var(--surface-2)}
+.notes-state.err{color:var(--pink)}
+
+/* ---------- калькулятор ---------- */
+.calc{display:flex;flex-direction:column;height:100%;min-height:0;padding:14px;gap:12px;outline:none}
+.calc-screen{
+  flex:none;min-height:104px;border:2px solid var(--edge);border-radius:14px;background:var(--surface-2);
+  padding:12px 16px 10px;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;gap:4px;
+  overflow:hidden;
+}
+.calc-expr{font-family:var(--font-mono);font-size:12.5px;color:var(--ink-mute);min-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.calc-out{font-family:var(--font-display);font-weight:600;font-size:40px;line-height:1.1;letter-spacing:-.02em;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.calc-out.small{font-size:26px}
+.calc-keys{flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:minmax(42px,1fr);gap:8px}
+.ck{
+  border:2px solid var(--edge);border-radius:12px;background:var(--surface-2);
+  font-family:var(--font-display);font-weight:600;font-size:17px;color:var(--ink);
+  display:grid;place-items:center;transition:transform .1s ease,box-shadow .1s ease,background .1s;
+  user-select:none;min-height:42px;
+}
+.ck:hover{transform:translate(-1px,-1px);box-shadow:2px 2px 0 var(--hard)}
+.ck:active{transform:none;box-shadow:none}
+.ck.fn{font-family:var(--font-ui);font-size:15px;background:var(--surface)}
+.ck.op{background:var(--ink);color:var(--paper);border-color:var(--edge)}
+.ck.eq{grid-column:1/-1;background:var(--accent);color:var(--accent-ink);font-size:19px}
+
+/* ---------- настройки ---------- */
+.settings{display:grid;grid-template-columns:186px minmax(0,1fr);height:100%;min-height:0}
+.set-side{background:var(--surface-2);border-right:2px solid var(--edge);padding:14px 10px;display:flex;flex-direction:column;gap:3px}
+.set-side-foot{margin-top:auto;padding:10px 10px 2px;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-mute)}
+.set-main{min-width:0;min-height:0;overflow:auto}
+.set-page{padding:24px 28px 28px;display:flex;flex-direction:column;gap:18px;max-width:720px}
+.set-page h2{font-family:var(--font-display);font-weight:600;font-size:21px;line-height:1.2;letter-spacing:-.01em}
+.set-lead{font-size:14.5px;line-height:1.6;color:var(--ink-soft);max-width:62ch}
+.set-field{display:flex;flex-direction:column;gap:10px}
+.set-label{font-family:var(--font-display);font-weight:600;font-size:13px}
+.opt-row{display:flex;flex-wrap:wrap;gap:10px}
+.opt-card{
+  display:flex;flex-direction:column;gap:8px;width:124px;padding:8px 8px 10px;text-align:left;
+  border:2px solid var(--edge);border-radius:13px;background:var(--surface);
+  transition:transform .12s ease,box-shadow .12s ease,border-color .12s ease;
+}
+.opt-card b{font-size:13px;font-weight:600;padding:0 2px}
+.opt-card:hover{transform:translate(-1px,-1px);box-shadow:3px 3px 0 var(--hard)}
+.opt-card.sel{border-color:var(--accent);box-shadow:3px 3px 0 var(--accent)}
+.opt-card.sel b::after{content:" ✓";color:var(--accent)}
+.swatch{
+  display:flex;align-items:center;gap:10px;padding:8px 14px 8px 8px;
+  border:2px solid var(--edge);border-radius:12px;background:var(--surface);
+  font-weight:600;font-size:14px;transition:transform .12s ease,box-shadow .12s ease,border-color .12s ease;
+}
+.swatch i{width:30px;height:30px;border-radius:9px;border:2px solid var(--edge);flex:none}
+.swatch:hover{transform:translate(-1px,-1px);box-shadow:3px 3px 0 var(--hard)}
+.swatch.sel{border-color:var(--accent);box-shadow:3px 3px 0 var(--accent)}
+.swatch.sel b::after{content:" ✓";color:var(--accent)}
+.th{
+  display:block;width:100%;height:66px;border-radius:10px;border:2px solid var(--edge);
+  position:relative;overflow:hidden;background:var(--paper);
+}
+.th i{position:absolute;display:block}
+.th-light{--paper:#E8ECE2;--surface:#FAFBF6;--surface-2:#EEF1E8;--edge:#14171F;--ink:#14171F;--accent:#3646E0;background:#E8ECE2}
+.th-dark{--paper:#0F1219;--surface:#191E2B;--surface-2:#212838;--edge:#D5DACD;--ink:#E9EDE3;--accent:#6F7FFF;background:#0F1219}
+.th-light i,.th-dark i{
+  left:12px;top:14px;right:38px;bottom:12px;border-radius:6px;border:2px solid var(--edge);
+  background:var(--surface);
+}
+.th-light i::before,.th-dark i::before{
+  content:"";position:absolute;left:6px;top:6px;right:6px;height:6px;border-radius:3px;background:var(--edge);opacity:.85;
+}
+.th-light i::after,.th-dark i::after{
+  content:"";position:absolute;right:-26px;bottom:-10px;width:30px;height:30px;border-radius:50%;background:var(--accent);
+}
+.th-wp-orbit i{
+  right:18px;top:50%;margin-top:-17px;width:34px;height:34px;border-radius:50%;
+  border:2px solid var(--ink);
+}
+.th-wp-orbit i::before{
+  content:"";position:absolute;inset:5px;border-radius:50%;background:var(--accent);
+  box-shadow:6px -4px 0 0 var(--accent-2);
+}
+.th-wp-rule i{
+  inset:-12px -24px;
+  background:repeating-linear-gradient(115deg,transparent 0 9px,var(--accent) 9px 15px,transparent 15px 21px,var(--accent-2) 21px 26px);
+  opacity:.9;
+  mix-blend-mode:multiply;
+}
+html[data-theme="dark"] .th-wp-rule i{mix-blend-mode:screen}
+.th-wp-eclipse i{
+  right:20px;top:50%;margin-top:-17px;width:34px;height:34px;border-radius:50%;background:var(--ink);
+  box-shadow:5px -4px 0 0 transparent, 6px -5px 0 2px var(--accent-2);
+}
+.about-hero{display:flex;align-items:center;gap:16px}
+.about-mark{
+  width:60px;height:60px;border-radius:16px;background:var(--accent);color:var(--accent-ink);
+  border:2px solid var(--edge);box-shadow:4px 4px 0 var(--hard);display:grid;place-items:center;flex:none;
+}
+.about-mark svg{width:30px;height:30px}
+.about-hero h2{font-family:var(--font-display);font-weight:700;font-size:23px;letter-spacing:-.01em}
+.about-hero p{font-size:13.5px;color:var(--ink-soft);margin-top:4px}
+.about-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.about-grid > div{
+  border:2px solid var(--edge);border-radius:11px;padding:10px 13px;background:var(--surface-2);
+  display:flex;flex-direction:column;gap:2px;min-width:0;
+}
+.about-grid span{font-family:var(--font-mono);font-size:11px;letter-spacing:.04em;color:var(--ink-mute)}
+.about-grid b{font-size:13.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ---------- адаптивность ---------- */
+@media (max-width:1000px){
+  .desk-hint{display:none}
+}
+@media (max-width:860px){
+  .launcher-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .lock-time{font-size:clamp(52px,15vw,96px)}
+}
+@media (max-width:700px){
+  .brand,.tb-sep{display:none}
+  .desk-hint{display:none}
+  #dock{gap:4px;padding:6px 8px;bottom:10px}
+  .dock-item{width:42px;height:42px;border-radius:12px}
+  .dock-item svg{width:21px;height:21px}
+  .dock-item .tip{display:none}
+  .launcher-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #lock{grid-template-columns:1fr}
+  .lock-left{padding:26px 22px 10px;gap:22px}
+  .lock-meta{display:none}
+  .lock-right{padding:18px 16px 34px}
+  .lock-disc-a{width:70vw;right:-30%;top:-10%}
+  .lock-disc-b{width:52vw;right:-6%;bottom:-10%}
+  .files,.notes,.settings{grid-template-columns:1fr}
+  .files-side,.notes-side,.set-side{display:none}
+  .files-bar{flex-wrap:wrap}
+  .w-grid,.about-grid{grid-template-columns:1fr}
+  .welcome{padding:20px 18px}
+  .set-page{padding:20px 18px 24px}
+  .win{min-width:0}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important}
+}
+</style>
+</head>
+<body>
+<div id="screen">
+
+  <!-- ================= РАБОЧИЙ СТОЛ ================= -->
+  <div id="desktop">
+    <div id="wallpaper" data-wp="orbit" aria-hidden="true">
+      <svg viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse">
+            <circle cx="6" cy="6" r="2.2" fill="var(--ink)" opacity=".5"/>
+          </pattern>
+          <pattern id="grid" width="80" height="80" patternUnits="userSpaceOnUse">
+            <path d="M80 0H0V80" fill="none" stroke="var(--ink)" stroke-width="1" opacity=".13"/>
+          </pattern>
+        </defs>
+
+        <!-- Лист 01 · Орбита -->
+        <g class="wp wp-orbit">
+          <circle cx="1050" cy="470" r="420" fill="none" stroke="var(--ink)" stroke-width="2" opacity=".85"/>
+          <circle cx="1050" cy="470" r="372" fill="none" stroke="var(--ink)" stroke-width="14" stroke-dasharray="2 22" opacity=".5"/>
+          <circle cx="1050" cy="470" r="330" fill="none" stroke="url(#dots)" stroke-width="70" opacity=".9"/>
+          <circle cx="1050" cy="470" r="262" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="120 18 4 18" opacity=".7"/>
+          <circle cx="1074" cy="446" r="170" fill="var(--accent-2)" style="mix-blend-mode:multiply" opacity=".92"/>
+          <circle cx="1030" cy="482" r="170" fill="var(--accent)" style="mix-blend-mode:multiply" opacity=".92"/>
+          <circle cx="1030" cy="482" r="170" fill="none" stroke="var(--ink)" stroke-width="2"/>
+          <g transform="translate(330 240) rotate(12)" stroke="var(--ink)" stroke-width="4" stroke-linecap="round" fill="none">
+            <path d="M0-38V38M-38 0H38M-27-27L27 27M27-27L-27 27"/>
+          </g>
+          <g transform="translate(1400 850) rotate(-8)" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" fill="none">
+            <path d="M0-24V24M-24 0H24M-17-17L17 17M17-17L-17 17"/>
+          </g>
+          <g transform="translate(250 760)" fill="none" stroke="var(--ink)" stroke-width="2" opacity=".65">
+            <circle r="16"/><path d="M-28 0H28M0-28V28"/>
+          </g>
+          <text x="1560" y="560" transform="rotate(-90 1560 560)" font-family="'JetBrains Mono',monospace" font-size="13" letter-spacing="5" fill="var(--ink)" opacity=".55">ASTER WORKSTATION · ПРОТОТИП 0.1 · ЛИСТ 01</text>
+          <text x="60" y="960" font-family="'JetBrains Mono',monospace" font-size="12" letter-spacing="3" fill="var(--ink)" opacity=".45">55.75° N · 37.61° E — РАБОЧИЙ СТОЛ</text>
+        </g>
+
+        <!-- Лист 02 · Линейка -->
+        <g class="wp wp-rule">
+          <rect width="1600" height="1000" fill="url(#grid)"/>
+          <g class="wp-blend">
+            <rect x="170" y="120" width="520" height="760" fill="var(--accent)" opacity=".92" transform="rotate(-9 430 500)"/>
+            <rect x="600" y="250" width="480" height="760" fill="var(--accent-2)" opacity=".88" transform="rotate(7 840 630)"/>
+          </g>
+          <rect x="170" y="120" width="520" height="760" fill="none" stroke="var(--ink)" stroke-width="2" transform="rotate(-9 430 500)"/>
+          <rect x="600" y="250" width="480" height="760" fill="none" stroke="var(--ink)" stroke-width="2" transform="rotate(7 840 630)"/>
+          <circle cx="1260" cy="440" r="250" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="140 22 6 22"/>
+          <circle cx="1260" cy="440" r="150" fill="none" stroke="var(--ink)" stroke-width="2"/>
+          <path d="M0 936H1600" stroke="var(--ink)" stroke-width="2"/>
+          <path d="M0 936H1600" stroke="var(--ink)" stroke-width="26" stroke-dasharray="2 38" opacity=".7" transform="translate(0 -13)"/>
+          <g transform="translate(1330 200) rotate(18)" stroke="var(--ink)" stroke-width="5" stroke-linecap="round" fill="none">
+            <path d="M0-44V44M-44 0H44M-31-31L31 31M31-31L-31 31"/>
+          </g>
+          <text x="60" y="70" font-family="'JetBrains Mono',monospace" font-size="12" letter-spacing="3" fill="var(--ink)" opacity=".55">ЛИСТ 02 · ЛИНЕЙКА · ФОРМАТ 16:10</text>
+        </g>
+
+        <!-- Лист 03 · Затмение -->
+        <g class="wp wp-eclipse">
+          <g transform="translate(1100 500)">
+            <circle r="420" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="3 10" opacity=".55"/>
+            <circle cx="46" cy="-30" r="310" fill="none" stroke="var(--accent-2)" stroke-width="12" opacity=".95"/>
+            <circle r="310" fill="var(--ink)"/>
+            <circle r="230" fill="url(#dots)" opacity=".8"/>
+          </g>
+          <text x="70" y="880" font-family="'Unbounded',sans-serif" font-weight="800" font-size="150" letter-spacing="8" fill="none" stroke="var(--ink)" stroke-width="2.5" opacity=".28">ASTER</text>
+          <g fill="var(--ink)" opacity=".7">
+            <circle cx="180" cy="160" r="3"/><circle cx="360" cy="250" r="2"/><circle cx="520" cy="130" r="2.5"/>
+            <circle cx="640" cy="330" r="2"/><circle cx="260" cy="400" r="2"/><circle cx="80" cy="560" r="2.5"/>
+          </g>
+          <g transform="translate(620 620) rotate(-12)" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" fill="none">
+            <path d="M0-26V26M-26 0H26M-18-18L18 18M18-18L-18 18"/>
+          </g>
+          <text x="60" y="70" font-family="'JetBrains Mono',monospace" font-size="12" letter-spacing="3" fill="var(--ink)" opacity=".55">ЛИСТ 03 · ЗАТМЕНИЕ</text>
+        </g>
+      </svg>
+      <div class="grain"></div>
+    </div>
+
+    <!-- окна -->
+    <div id="windows"></div>
+
+    <!-- верхняя панель -->
+    <header id="topbar">
+      <button id="launcherBtn" class="tb-launch" title="Лаунчер · Ctrl+Space" aria-label="Открыть лаунчер"></button>
+      <div class="brand">ASTER</div>
+      <div class="tb-sep"></div>
+      <div class="tb-app" id="tbApp">Рабочий стол</div>
+      <div class="tb-right">
+        <button class="tb-btn" id="themeBtn" title="Переключить тему" aria-label="Переключить тему">
+          <span class="ic-sun"></span><span class="ic-moon"></span>
+        </button>
+        <div class="tb-clock" id="tbClock">--:--</div>
+        <button class="tb-btn tb-power" id="powerBtn" title="Питание" aria-label="Меню питания" aria-haspopup="menu"></button>
+      </div>
+    </header>
+
+    <div class="desk-hint" id="deskHint">aster 0.1 · правый клик по столу — меню</div>
+
+    <!-- док -->
+    <nav id="dock" aria-label="Док"></nav>
+
+    <!-- лаунчер -->
+    <div id="launcher" hidden>
+      <div class="launcher-panel" role="dialog" aria-modal="true" aria-label="Лаунчер">
+        <div class="launcher-search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+          <input id="launcherInput" type="text" placeholder="Найти приложение" autocomplete="off" spellcheck="false" aria-label="Поиск приложений">
+          <span class="kbd">Esc</span>
+        </div>
+        <div class="launcher-grid" id="launcherGrid"></div>
+        <div class="launcher-foot">
+          <span>Enter — открыть · ↑ ↓ — выбрать</span>
+          <span id="launcherCount"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- меню -->
+    <div id="contextMenu" class="menu" role="menu" hidden></div>
+    <div id="powerMenu" class="menu" role="menu" hidden></div>
+
+    <!-- уведомления -->
+    <div id="toasts" aria-live="polite"></div>
+  </div>
+
+  <!-- ================= ЭКРАН БЛОКИРОВКИ ================= -->
+  <section id="lock" hidden aria-label="Вход в систему">
+    <div class="lock-left">
+      <div class="lock-brand">
+        <span class="mark" id="lockMark"></span>
+        <span>ASTER</span>
+      </div>
+      <div class="lock-clockwrap">
+        <div class="lock-time" id="lockTime">00:00</div>
+        <div class="lock-date" id="lockDate">—</div>
+      </div>
+      <div class="lock-meta">рабочая станция · версия 0.1 «Печатный станок»</div>
+    </div>
+    <div class="lock-right">
+      <div class="lock-disc lock-disc-a"></div>
+      <div class="lock-disc lock-disc-b"></div>
+      <div class="lock-dots"></div>
+      <form class="lock-card" id="loginForm" autocomplete="off">
+        <div class="lock-avatar" id="lockAvatar"></div>
+        <div class="lock-user">max1m</div>
+        <div class="lock-role">локальный профиль</div>
+        <label class="sr-only" for="lockPass">Пароль</label>
+        <input id="lockPass" type="password" placeholder="Пароль" autocomplete="off">
+        <button type="submit" class="btn-primary">Войти</button>
+        <div class="lock-hint">Демо: пароль не проверяется — просто нажмите Enter</div>
+      </form>
+    </div>
+  </section>
+
+  <!-- ================= ЗАГРУЗКА ================= -->
+  <section id="boot" aria-label="Загрузка системы">
+    <div class="boot-mark" id="bootMark"></div>
+    <div class="boot-word">ASTER</div>
+    <div class="boot-sub">рабочая станция · 0.1 «Печатный станок»</div>
+    <div class="boot-bar"><i id="bootBar"></i></div>
+    <div class="boot-log" id="bootLog"></div>
+  </section>
+
+  <!-- ================= ВЫКЛЮЧЕНИЕ ================= -->
+  <section id="shutdown" hidden>
+    <div class="sd-icon" id="sdIcon"></div>
+    <div class="sd-title">Питание выключено</div>
+    <div class="sd-sub">Сеанс завершён. Можно закрыть вкладку или включить станцию снова.</div>
+    <button class="btn" id="powerOnBtn">Включить</button>
+  </section>
+
+</div>
+<script>
+(() => {
+'use strict';
+
+/* ============================================================
+   Утилиты
+   ============================================================ */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const root = document.documentElement;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const plural = (n, forms) => {
+  const n10 = n % 10, n100 = n % 100;
+  if(n10 === 1 && n100 !== 11) return forms[0];
+  if(n10 >= 2 && n10 <= 4 && (n100 < 10 || n100 >= 20)) return forms[1];
+  return forms[2];
+};
+const startTime = Date.now();
+
+/* ============================================================
+   Иконки
+   ============================================================ */
+const SVG = (p, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${p}</svg>`;
+const FOLDER_PATH = '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.6l2 2.4h7.4A2.5 2.5 0 0 1 21 9.9v7.6a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/>';
+const DOC_PATH = '<path d="M6.5 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5z"/><path d="M13.5 3.5V8H18"/>';
+const ICON = {
+  asterisk: SVG('<path d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4M18.7 5.3L5.3 18.7"/>', 'stroke-width="2.4"'),
+  files: SVG(FOLDER_PATH),
+  terminal: SVG('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9.5l3 2.5-3 2.5M12.5 15H17"/>'),
+  notes: SVG('<rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M9 8h6M9 12h6M9 16h3.5"/>'),
+  calc: SVG('<rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 7.5h7M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16h.01M12 16h.01M15.5 16h.01"/>', 'stroke-width="2.1"'),
+  settings: SVG('<path d="M4 6h8M16 6h4M4 12h3M11 12h9M4 18h10M18 18h2"/><circle cx="14" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="18" r="2"/>'),
+  power: SVG('<path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/>'),
+  lock: SVG('<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
+  restart: SVG('<path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4v4.5h4.5"/>'),
+  sun: SVG('<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4"/>'),
+  moon: SVG('<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>'),
+  plus: SVG('<path d="M12 5v14M5 12h14"/>'),
+  minus: SVG('<path d="M5 12h14"/>'),
+  x: SVG('<path d="M6 6l12 12M18 6L6 18"/>'),
+  square: SVG('<rect x="5" y="5" width="14" height="14" rx="2"/>'),
+  back: SVG('<path d="M15 5l-7 7 7 7"/>'),
+  trash: SVG('<path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6.5 7l.8 12a2 2 0 0 0 2 1.8h5.4a2 2 0 0 0 2-1.8l.8-12M10 11v5.5M14 11v5.5"/>'),
+  pen: SVG('<path d="M4 20l4.2-1 10-10a2 2 0 0 0-2.8-2.8l-10 10z"/><path d="M13.8 7.8l2.4 2.4"/>'),
+  folder: SVG(FOLDER_PATH),
+  docs: SVG(FOLDER_PATH),
+  folderPlus: SVG(FOLDER_PATH + '<path d="M12 11.5v5M9.5 14h5"/>'),
+  filePlus: SVG(DOC_PATH + '<path d="M12 11.5v5M9.5 14h5"/>'),
+  doc: SVG(DOC_PATH),
+  home: SVG('<path d="M4 11l8-7 8 7M6.5 9.5V19a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V9.5"/><path d="M10 20v-5h4v5"/>'),
+  image: SVG('<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l4.5-4 3.5 3 3-2.5 5 4.5"/>'),
+  download: SVG('<path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14"/>'),
+  code: SVG('<path d="M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5M13.5 5l-3 14"/>'),
+  info: SVG('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.01"/>'),
+  palette: SVG('<path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.3 0 2-.8 2-1.8 0-1.4-1-1.7-1-2.9 0-.9.7-1.5 1.8-1.5h1.7a4 4 0 0 0 4-4c0-3.7-3.8-6.8-8.5-6.8z"/><circle cx="8" cy="10" r="1.1"/><circle cx="12" cy="7.5" r="1.1"/><circle cx="16" cy="10" r="1.1"/>'),
+};
+
+/* ============================================================
+   Настройки оформления
+   ============================================================ */
+const SETTINGS_KEY = 'aster.settings.v1';
+const DEFAULT_SETTINGS = {theme: 'light', accent: 'blue', wallpaper: 'orbit'};
+const ACCENTS = {
+  blue:   {name: 'Ультрамарин', light: ['#3646E0', '#E0366B', '#FAFBF6'], dark: ['#6F7FFF', '#FF5C8A', '#0B0E16']},
+  pink:   {name: 'Малина',      light: ['#D92E66', '#3646E0', '#FFF5F8'], dark: ['#FF5C8A', '#6F7FFF', '#160A10']},
+  orange: {name: 'Апельсин',    light: ['#E2581B', '#3646E0', '#FFF7F1'], dark: ['#FF8A4C', '#6F7FFF', '#190D06']},
+};
+const WALLPAPERS = {orbit: 'Орбита', rule: 'Линейка', eclipse: 'Затмение'};
+const state = {settings: {...DEFAULT_SETTINGS}};
+
+function loadSettings(){
+  try {
+    const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+    if(['light', 'dark'].includes(s.theme)) state.settings.theme = s.theme;
+    if(ACCENTS[s.accent]) state.settings.accent = s.accent;
+    if(WALLPAPERS[s.wallpaper]) state.settings.wallpaper = s.wallpaper;
+  } catch (e) {}
+}
+function saveSettings(){
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings)); } catch (e) {}
+}
+function applySettings(){
+  const s = state.settings;
+  root.dataset.theme = s.theme;
+  const [c, c2, ci] = ACCENTS[s.accent][s.theme === 'dark' ? 'dark' : 'light'];
+  root.style.setProperty('--accent', c);
+  root.style.setProperty('--accent-2', c2);
+  root.style.setProperty('--accent-ink', ci);
+  $('#wallpaper').dataset.wp = s.wallpaper;
+  saveSettings();
+}
+function setSettings(patch, opts = {}){
+  Object.assign(state.settings, patch);
+  applySettings();
+  const sw = wins.get('settings');
+  if(sw && sw.api && sw.api.rerender) sw.api.rerender();
+  if(opts.toast) toast(opts.toast);
+}
+function cycleWallpaper(){
+  const order = Object.keys(WALLPAPERS);
+  const next = order[(order.indexOf(state.settings.wallpaper) + 1) % order.length];
+  setSettings({wallpaper: next}, {toast: `Обои: ${WALLPAPERS[next]}`});
+}
+
+/* ============================================================
+   Часы и уведомления
+   ============================================================ */
+function tickClock(){
+  const now = new Date();
+  const hm = now.toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'});
+  $('#tbClock').textContent = hm;
+  $('#lockTime').textContent = hm;
+  const d = now.toLocaleDateString('ru-RU', {weekday: 'long', day: 'numeric', month: 'long'});
+  $('#lockDate').textContent = d.charAt(0).toUpperCase() + d.slice(1);
+}
+function toast(text, ms = 2200){
+  const host = $('#toasts');
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = text;
+  host.appendChild(el);
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 280); }, ms);
+}
+
+/* ============================================================
+   Меню
+   ============================================================ */
+const MENU_ELS = ['#contextMenu', '#powerMenu'];
+function closeMenus(){ MENU_ELS.forEach(s => { $(s).hidden = true; }); }
+function showMenu(el, x, y, items){
+  closeMenus();
+  el.innerHTML = items.map((it, i) => it === '-'
+    ? '<div class="menu-sep"></div>'
+    : `<button class="menu-item${it.danger ? ' danger' : ''}" role="menuitem" data-i="${i}">${it.icon || ''}<span>${esc(it.label)}</span></button>`).join('');
+  el.hidden = false;
+  el.style.right = 'auto';
+  const r = el.getBoundingClientRect();
+  const px = Math.max(8, Math.min(x, innerWidth - r.width - 8));
+  const py = Math.max(8, Math.min(y, innerHeight - r.height - 8));
+  el.style.left = px + 'px';
+  el.style.top = py + 'px';
+  el.onclick = e => {
+    const b = e.target.closest('.menu-item');
+    if(!b) return;
+    const it = items[+b.dataset.i];
+    closeMenus();
+    if(it && it.action) it.action();
+  };
+}
+
+/* ============================================================
+   Виртуальная файловая система
+   ============================================================ */
+const FS_KEY = 'aster.fs.v1';
+const README_TXT = `Aster OS — рабочая станция, собранная с нуля.
+
+Это прототип графической оболочки: окна, лаунчер, док, файлы,
+терминал, заметки, калькулятор и настройки живут в одном HTML-файле.
+
+Что попробовать:
+  • Ctrl+Space — открыть лаунчер
+  • Правый клик по столу — меню и смена обоев
+  • В терминале: help, neofetch, ls, cat readme.txt
+  • В настройках: тёмная тема, акцент и обои
+
+Следующие этапы — загрузчик, ядро и собственные драйверы.
+`;
+const PASSPORT_MD = `# Паспорт дизайн-системы Aster
+
+Форма: рискованная печать. Бумага, чернила и два печатных цвета,
+толстые контуры и жёсткие офсетные тени без размытия.
+
+Цвета (светлая тема):
+  бумага      #E8ECE2
+  поверхность #FAFBF6
+  чернила     #14171F
+  ультрамарин #3646E0
+  малина      #E0366B
+
+Цвета (тёмная тема):
+  бумага      #0F1219
+  поверхность #191E2B
+  чернила     #E9EDE3
+  ультрамарин #6F7FFF
+  малина      #FF5C8A
+
+Шрифты:
+  Unbounded      — заголовки, часы, логотип
+  Golos Text     — интерфейс и текст
+  JetBrains Mono — система, терминал, подписи
+
+Радиусы: окна 16, карточки 12–14, кнопки 10.
+Тени: только жёсткие, смещение 4–8 px, без размытия.
+`;
+const ROADMAP_MD = `# План разработки Aster OS
+
+Этап 0. Визуальный прототип — готово
+  Один HTML-файл: окна, лаунчер, док, файлы, терминал, заметки,
+  калькулятор, настройки, темы и обои.
+
+Этап 1. Загрузчик (Aster Boot) — готово
+  Написан на Rust: MBR (stage1) и stage2 в long mode, экран
+  загрузки на VGA со своим шрифтом, E820, ATA PIO, загрузка
+  ядра с проверкой контрольной суммы и протокол BootInfo.
+  UEFI — позже.
+
+Этап 2. Ядро (Aster Kernel) — готово
+  x86_64 long mode, GDT/TSS, IDT, PIC, таймер PIT 250 Гц,
+  клавиатура PS/2, аллокатор кадров E820, куча, свои таблицы
+  страниц, вытесняющий планировщик, ring 3 и системные вызовы.
+
+Этап 3. Драйверы — готово
+  Видеорежим VBE/VESA 1024×768×32 через фреймбуфер, графическая
+  консоль, Local APIC + IOAPIC с таймером 250 Гц, мышь PS/2
+  с курсором и кликами.
+
+Этап 4. Файловая система AsterFS — готово
+  Свой формат на 512-байтных блоках: суперблок, битовая карта,
+  иноды, каталоги, права доступа. Чтение и запись файлов, запуск
+  программ AsterEXE с диска (run /bin/hello).
+
+Этап 5. Графическая оболочка Aster Shell — готово
+  Свой композитор на фреймбуфере: окна с перетаскиванием, док,
+  меню приложений, темы и акценты. Приложения: терминал, файлы
+  AsterFS, заметки, счётчик, система.
+
+Этап 6. Пользовательское пространство — готово
+  Файловые системные вызовы (чтение, запись, список, каталоги,
+  удаление), SPAWN и TTY-мост. Своя командная оболочка aster-sh
+  (/bin/sh) работает в ring 3: ls, cat, write, mkdir, rm, cd, pwd,
+  history, Tab-дополнение, run, exit. Раскладка RU/EN (Right Ctrl),
+  кириллица в терминале и заметках, разворот окон, история, прокрутка.
+
+Этап 7. Приложения
+  Графические приложения из ring 3 и оконные системные вызовы:
+  редактор, файловый менеджер, терминал, настройки.
+
+Этап 8. Сборка и запуск
+  Образ системы, запуск в QEMU и на реальном железе.
+`;
+const HELLO_C = `/* hello.c — первая программа для Aster Kernel */
+#include <aster/printk.h>
+
+int kmain(void) {
+    printk("aster: привет из ядра\\n");
+    return 0;
+}
+`;
+const MAKEFILE = `# Сборка ядра Aster (набросок)
+CC = gcc
+CFLAGS = -ffreestanding -m64 -O2 -Wall
+
+all: hello.o
+
+hello.o: hello.c
+	$(CC) $(CFLAGS) -c hello.c
+`;
+const WALLS_TXT = `Три варианта обоев: «Орбита», «Линейка» и «Затмение».
+Переключаются в Настройках → Оформление или правым кликом по столу.
+`;
+
+function defaultFS(){
+  return {type: 'dir', children: {
+    home: {type: 'dir', children: {
+      max: {type: 'dir', children: {
+        'readme.txt': {type: 'file', content: README_TXT},
+        Documents: {type: 'dir', children: {
+          'паспорт-системы.md': {type: 'file', content: PASSPORT_MD},
+          'план-разработки.md': {type: 'file', content: ROADMAP_MD},
+        }},
+        Pictures: {type: 'dir', children: {
+          'обои.txt': {type: 'file', content: WALLS_TXT},
+        }},
+        Downloads: {type: 'dir', children: {}},
+        Projects: {type: 'dir', children: {
+          'hello.c': {type: 'file', content: HELLO_C},
+          'Makefile': {type: 'file', content: MAKEFILE},
+        }},
+      }},
+    }},
+  }};
+}
+let fs;
+try {
+  const saved = JSON.parse(localStorage.getItem(FS_KEY) || 'null');
+  fs = saved && saved.type === 'dir' && saved.children ? saved : defaultFS();
+} catch (e) { fs = defaultFS(); }
+
+function saveFS(){
+  try { localStorage.setItem(FS_KEY, JSON.stringify(fs)); } catch (e) {}
+}
+function splitPath(p){ return String(p).split('/').filter(Boolean); }
+function basename(p){ const parts = splitPath(p); return parts[parts.length - 1] || '/'; }
+function normPath(base, p){
+  if(!p) return base;
+  let parts, segs = splitPath(p);
+  if(String(p).startsWith('/')) parts = [];
+  else if(segs[0] === '~'){ parts = ['home', 'max']; segs = segs.slice(1); }
+  else parts = splitPath(base);
+  for(const seg of segs){
+    if(seg === '.') continue;
+    if(seg === '..'){ parts.pop(); continue; }
+    parts.push(seg);
+  }
+  return '/' + parts.join('/');
+}
+function getNode(path){
+  let n = fs;
+  for(const seg of splitPath(path)){
+    if(!n || n.type !== 'dir' || !n.children[seg]) return null;
+    n = n.children[seg];
+  }
+  return n || null;
+}
+function parentOf(path){
+  const parts = splitPath(path);
+  const name = parts.pop();
+  return {dir: getNode('/' + parts.join('/')), name};
+}
+function uniqueName(dir, base){
+  if(!dir.children[base]) return base;
+  const dot = base.lastIndexOf('.');
+  const stem = dot > 0 ? base.slice(0, dot) : base;
+  const ext = dot > 0 ? base.slice(dot) : '';
+  let i = 2;
+  while(dir.children[`${stem} ${i}${ext}`]) i++;
+  return `${stem} ${i}${ext}`;
+}
+function extOf(name){
+  const i = name.lastIndexOf('.');
+  return i > 0 ? name.slice(i + 1).toLowerCase() : '';
+}
+const TEXT_EXT = new Set(['txt', 'md', 'c', 'h', 'cfg', 'log', 'json', 'conf', 'ini', '']);
+function isTextFile(name){ return name === 'Makefile' || TEXT_EXT.has(extOf(name)); }
+
+/* ============================================================
+   Оконный менеджер
+   ============================================================ */
+const wins = new Map();
+let zTop = 10;
+let activeId = null;
+let unlocked = false;
+let welcomed = false;
+
+function topVisible(){
+  let best = null;
+  wins.forEach(r => {
+    if(r.minimized) return;
+    if(!best || (+r.el.style.zIndex) > (+best.el.style.zIndex)) best = r;
+  });
+  return best;
+}
+function syncChrome(){
+  if(activeId && (!wins.has(activeId) || wins.get(activeId).minimized)) activeId = null;
+  wins.forEach((v, k) => v.el.classList.toggle('focused', k === activeId));
+  $('#tbApp').textContent = activeId ? wins.get(activeId).app.name : 'Рабочий стол';
+  updateDock();
+}
+function focusWin(id){
+  const w = wins.get(id);
+  if(!w) return;
+  activeId = id;
+  w.el.style.zIndex = ++zTop;
+  syncChrome();
+}
+function updateDock(){
+  $$('#dock .dock-item[data-app]').forEach(b => {
+    const r = wins.get(b.dataset.app);
+    b.dataset.open = r ? 'true' : 'false';
+    b.dataset.min = r && r.minimized ? 'true' : 'false';
+    b.dataset.focused = r && activeId === b.dataset.app && !r.minimized ? 'true' : 'false';
+  });
+}
+function openApp(id, args){
+  const app = ALL_APPS[id];
+  if(!app) return null;
+  const ex = wins.get(id);
+  if(ex){
+    if(ex.minimized){ ex.minimized = false; ex.el.style.display = ''; }
+    focusWin(id);
+    if(args !== undefined && ex.api && ex.api.open) ex.api.open(args);
+    return ex;
+  }
+  const el = document.createElement('section');
+  el.className = 'win';
+  el.dataset.app = id;
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-label', app.name);
+  const areaW = innerWidth, areaH = innerHeight - 44;
+  const w = Math.max(280, Math.min(app.w, areaW - 24));
+  const h = Math.max(200, Math.min(app.h, areaH - 108));
+  const idx = wins.size % 6;
+  let x = Math.round((areaW - w) / 2 + (idx - 2.5) * 26);
+  let y = Math.round((areaH - 96 - h) / 2 + (idx - 2.5) * 20);
+  x = Math.max(12, Math.min(x, areaW - w - 12));
+  y = Math.max(10, Math.min(y, areaH - 96));
+  el.style.left = x + 'px';
+  el.style.top = y + 'px';
+  el.style.width = w + 'px';
+  el.style.height = h + 'px';
+  el.style.zIndex = ++zTop;
+  el.innerHTML = `
+    <header class="win-bar">
+      <div class="win-dots">
+        <button class="wdot close" data-act="close" aria-label="Закрыть" title="Закрыть">${ICON.x}</button>
+        <button class="wdot min" data-act="min" aria-label="Свернуть" title="Свернуть">${ICON.minus}</button>
+        <button class="wdot maxb" data-act="max" aria-label="Развернуть" title="Развернуть">${ICON.square}</button>
+      </div>
+      <div class="win-title"><span class="chip" style="background:${app.color};color:${app.fg}">${app.icon}</span><span class="wt">${app.name}</span></div>
+    </header>
+    <div class="win-body"></div>`;
+  $('#windows').appendChild(el);
+  const rec = {id, el, app, body: $('.win-body', el), max: false, prev: null, minimized: false, api: null};
+  wins.set(id, rec);
+  el.addEventListener('pointerdown', () => { if(activeId !== id) focusWin(id); }, true);
+  const bar = $('.win-bar', el);
+  bar.addEventListener('pointerdown', e => startDrag(e, rec));
+  bar.addEventListener('dblclick', e => { if(!e.target.closest('.wdot')) toggleMax(rec); });
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-act]');
+    if(!b) return;
+    const act = b.dataset.act;
+    if(act === 'close') closeApp(id);
+    else if(act === 'min') minimizeWin(rec);
+    else if(act === 'max') toggleMax(rec);
+  });
+  try {
+    const mounted = app.mount(rec, args);
+    if(mounted && typeof mounted === 'object') rec.api = mounted;
+  } catch (err) {
+    console.error(err);
+    rec.body.innerHTML = `<div class="set-page"><h2>Что-то сломалось</h2><p class="set-lead">Приложение не смогло запуститься: ${esc(err.message)}</p></div>`;
+  }
+  focusWin(id);
+  return rec;
+}
+function closeApp(id){
+  const rec = wins.get(id);
+  if(!rec) return;
+  if(rec.api && typeof rec.api.destroy === 'function'){ try { rec.api.destroy(); } catch (e) {} }
+  rec.el.remove();
+  wins.delete(id);
+  if(activeId === id){ const t = topVisible(); activeId = t ? t.id : null; }
+  syncChrome();
+}
+function minimizeWin(rec){
+  rec.minimized = true;
+  rec.el.style.display = 'none';
+  if(activeId === rec.id){ const t = topVisible(); activeId = t ? t.id : null; }
+  syncChrome();
+}
+function restoreMax(rec){
+  rec.max = false;
+  rec.el.classList.remove('max');
+  const p = rec.prev || {l: 40, t: 30, w: rec.app.w, h: rec.app.h};
+  rec.el.style.left = p.l + 'px';
+  rec.el.style.top = p.t + 'px';
+  rec.el.style.width = p.w + 'px';
+  rec.el.style.height = p.h + 'px';
+  rec.prev = null;
+}
+function toggleMax(rec){
+  if(!rec.max){
+    rec.prev = {l: rec.el.offsetLeft, t: rec.el.offsetTop, w: rec.el.offsetWidth, h: rec.el.offsetHeight};
+    rec.max = true;
+    rec.el.classList.add('max');
+    rec.el.style.left = '0px';
+    rec.el.style.top = '0px';
+    rec.el.style.width = '100%';
+    rec.el.style.height = '100%';
+  } else {
+    restoreMax(rec);
+  }
+  focusWin(rec.id);
+}
+function startDrag(e, rec){
+  if(e.button !== 0 || e.target.closest('.wdot')) return;
+  e.preventDefault();
+  const area = $('#windows');
+  let sx = e.clientX, sy = e.clientY, ox = rec.el.offsetLeft, oy = rec.el.offsetTop, moved = false;
+  function move(ev){
+    const dx = ev.clientX - sx, dy = ev.clientY - sy;
+    if(!moved){
+      moved = true;
+      if(rec.max){
+        const prev = rec.prev || {w: rec.app.w, h: rec.app.h};
+        const pw = Math.min(prev.w, area.clientWidth - 16);
+        const ph = Math.min(prev.h, area.clientHeight - 40);
+        restoreMax(rec);
+        rec.el.style.width = pw + 'px';
+        rec.el.style.height = ph + 'px';
+        ox = Math.round(ev.clientX - area.getBoundingClientRect().left - pw / 2);
+        oy = 8;
+        sx = ev.clientX; sy = ev.clientY;
+        rec.el.style.left = ox + 'px';
+        rec.el.style.top = oy + 'px';
+        return;
+      }
+    }
+    const nx = Math.min(area.clientWidth - 120, Math.max(-(rec.el.offsetWidth - 160), ox + dx));
+    const ny = Math.min(area.clientHeight - 46, Math.max(0, oy + dy));
+    rec.el.style.left = nx + 'px';
+    rec.el.style.top = ny + 'px';
+  }
+  function up(){
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    document.body.style.userSelect = '';
+  }
+  document.body.style.userSelect = 'none';
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+}
+
+/* ============================================================
+   Приветствие
+   ============================================================ */
+function mountWelcome(rec){
+  rec.body.innerHTML = `
+    <div class="welcome">
+      <div class="w-kicker">aster os · прототип интерфейса</div>
+      <h2 class="w-title">Рабочий стол, который печатают, а не рисуют.</h2>
+      <p class="w-lead">Это визуальный прототип будущей операционной системы Aster. Оконный менеджер, лаунчер, файловая система, терминал и настройки оформления уже работают — всё на одной HTML-странице.</p>
+      <div class="w-grid">
+        <div class="w-card"><b>Окна</b><span>Тяните за заголовок, дважды кликните по нему для разворота, сворачивайте в док.</span></div>
+        <div class="w-card"><b>Лаунчер</b><span><code>Ctrl + Space</code> или кнопка-звёздочка слева вверху. Поиск фильтрует приложения.</span></div>
+        <div class="w-card"><b>Терминал</b><span>Наберите <code>help</code> или <code>neofetch</code> — команды работают с файловой системой прототипа.</span></div>
+        <div class="w-card"><b>Оформление</b><span>В настройках меняются тема, акцентный цвет и обои.</span></div>
+      </div>
+      <div class="w-foot">
+        <button class="btn primary" id="welcomeStart">Начать работу</button>
+        <span class="w-tip">или просто закройте окно</span>
+      </div>
+    </div>`;
+  $('#welcomeStart', rec.body).addEventListener('click', () => closeApp('welcome'));
+}
+
+/* ============================================================
+   Файлы
+   ============================================================ */
+const PLACES = [
+  {label: 'Домой', icon: 'home', path: '/home/max'},
+  {label: 'Документы', icon: 'docs', path: '/home/max/Documents'},
+  {label: 'Изображения', icon: 'image', path: '/home/max/Pictures'},
+  {label: 'Загрузки', icon: 'download', path: '/home/max/Downloads'},
+  {label: 'Проекты', icon: 'code', path: '/home/max/Projects'},
+];
+function mountFiles(rec, args){
+  rec.body.innerHTML = `
+    <div class="files">
+      <aside class="files-side">
+        <div class="side-head">Места</div>
+        <div id="filesPlaces" style="display:flex;flex-direction:column;gap:3px"></div>
+      </aside>
+      <div class="files-main">
+        <div class="files-bar">
+          <button class="icon-btn" data-f="back" title="Назад" aria-label="Назад">${ICON.back}</button>
+          <div class="crumbs" id="filesCrumbs"></div>
+          <span class="flex1"></span>
+          <button class="btn" data-f="newdir" title="Новая папка">${ICON.folderPlus}<span>Папка</span></button>
+          <button class="btn" data-f="newfile" title="Новый файл">${ICON.filePlus}<span>Файл</span></button>
+          <button class="btn" data-f="rename" title="Переименовать (F2)" aria-label="Переименовать" disabled>${ICON.pen}</button>
+          <button class="btn danger" data-f="del" title="Удалить (Del)" aria-label="Удалить" disabled>${ICON.trash}</button>
+        </div>
+        <div class="files-grid" id="filesGrid" tabindex="0" aria-label="Содержимое папки"></div>
+        <div class="files-status" id="filesStatus"></div>
+      </div>
+    </div>`;
+  const grid = $('#filesGrid', rec.body);
+  const crumbsEl = $('#filesCrumbs', rec.body);
+  const statusEl = $('#filesStatus', rec.body);
+  const placesEl = $('#filesPlaces', rec.body);
+  const HOME = '/home/max';
+  let cur = HOME, sel = null, hist = [HOME], histIdx = 0, renaming = null, renameIsNew = false;
+
+  function go(path, push = true){
+    const node = getNode(path);
+    if(!node || node.type !== 'dir'){ toast('Папка не найдена'); return; }
+    if(push){
+      hist = hist.slice(0, histIdx + 1);
+      hist.push(path);
+      histIdx = hist.length - 1;
+    }
+    cur = path; sel = null; renaming = null; renameIsNew = false;
+    render();
+  }
+  function renderPlaces(){
+    placesEl.innerHTML = PLACES.map(p => `<button class="side-item${cur === p.path ? ' active' : ''}" data-path="${p.path}">${ICON[p.icon]}<span>${p.label}</span></button>`).join('');
+  }
+  function renderCrumbs(){
+    const inHome = cur === HOME || cur.startsWith(HOME + '/');
+    let html = '';
+    if(inHome){
+      html += `<button class="crumb${cur === HOME ? ' last' : ''}" data-path="${HOME}" title="Домой" aria-label="Домой">${ICON.home}</button>`;
+      const rest = cur.slice(HOME.length).split('/').filter(Boolean);
+      let acc = HOME;
+      rest.forEach((seg, i) => {
+        acc += '/' + seg;
+        html += `<span class="crumb-sep">›</span><button class="crumb${i === rest.length - 1 ? ' last' : ''}" data-path="${esc(acc)}">${esc(seg)}</button>`;
+      });
+    } else {
+      let acc = '';
+      const segs = splitPath(cur);
+      segs.forEach((seg, i) => {
+        acc += '/' + seg;
+        html += `${i ? '<span class="crumb-sep">›</span>' : ''}<button class="crumb${i === segs.length - 1 ? ' last' : ''}" data-path="${esc(acc)}">${esc(seg)}</button>`;
+      });
+    }
+    crumbsEl.innerHTML = html;
+  }
+  function fileItemHTML(name, node){
+    const isDir = node.type === 'dir';
+    const ico = isDir
+      ? `<div class="ficon dir">${ICON.folder}</div>`
+      : `<div class="ficon file">${ICON.doc}<span class="fext">${esc((extOf(name) || 'file').toUpperCase().slice(0, 4))}</span></div>`;
+    const label = renaming === name
+      ? `<input class="frename" value="${esc(name)}" maxlength="60" spellcheck="false" aria-label="Новое имя">`
+      : `<span class="fname">${esc(name)}</span>`;
+    return `<div class="fitem${sel === name ? ' sel' : ''}" data-name="${esc(name)}" data-type="${node.type}" title="${esc(name)}">${ico}${label}</div>`;
+  }
+  function render(){
+    const node = getNode(cur) || fs;
+    const names = Object.keys(node.children).sort((a, b) => {
+      const A = node.children[a], B = node.children[b];
+      if((A.type === 'dir') !== (B.type === 'dir')) return A.type === 'dir' ? -1 : 1;
+      return a.localeCompare(b, 'ru');
+    });
+    renderPlaces();
+    renderCrumbs();
+    grid.innerHTML = names.length
+      ? names.map(n => fileItemHTML(n, node.children[n])).join('')
+      : `<div class="files-empty">${ICON.asterisk}<b>Здесь пусто</b><span>Создайте папку или файл кнопками на панели сверху.</span></div>`;
+    statusEl.textContent = `${names.length} ${plural(names.length, ['объект', 'объекта', 'объектов'])} · ${cur}`;
+    $$('.btn[data-f="rename"],.btn[data-f="del"]', rec.body).forEach(b => { b.disabled = !sel; });
+    $('[data-f="back"]', rec.body).disabled = histIdx <= 0;
+    if(renaming){
+      const inp = $('.frename', grid);
+      if(inp){ inp.focus(); inp.select(); }
+    }
+  }
+  function commitRename(value){
+    const name = renaming;
+    if(!name) return;
+    const wasNew = renameIsNew;
+    const next = String(value || '').trim();
+    renaming = null; renameIsNew = false;
+    const dir = getNode(cur);
+    if(!dir || dir.type !== 'dir'){ render(); return; }
+    if(!next || next === name){ if(wasNew && !next) { /* оставляем автоимя */ } render(); return; }
+    if(next.includes('/')){ toast('Имя не может содержать «/»'); render(); return; }
+    if(dir.children[next]){ toast('Такое имя уже есть'); render(); return; }
+    const node = dir.children[name];
+    const rebuilt = {};
+    for(const k of Object.keys(dir.children)){
+      if(k === name) rebuilt[next] = node;
+      else rebuilt[k] = dir.children[k];
+    }
+    dir.children = rebuilt;
+    if(sel === name) sel = next;
+    saveFS();
+    render();
+  }
+  function openName(name){
+    const dir = getNode(cur);
+    const node = dir && dir.children[name];
+    if(!node) return;
+    if(node.type === 'dir'){ go(cur === '/' ? '/' + name : cur + '/' + name); return; }
+    if(isTextFile(name)) openApp('notes', {file: cur + '/' + name});
+    else toast('Этот формат пока не открывается');
+  }
+
+  rec.body.addEventListener('click', e => {
+    const place = e.target.closest('.side-item');
+    if(place){ go(place.dataset.path); return; }
+    const crumb = e.target.closest('.crumb');
+    if(crumb){ go(crumb.dataset.path); return; }
+    const btn = e.target.closest('[data-f]');
+    if(btn){
+      const f = btn.dataset.f;
+      if(renaming){ const inp = $('.frename', grid); commitRename(inp ? inp.value : ''); return; }
+      if(f === 'back'){
+        if(histIdx > 0){ histIdx--; cur = hist[histIdx]; sel = null; render(); }
+      } else if(f === 'newdir' || f === 'newfile'){
+        const dir = getNode(cur);
+        if(!dir || dir.type !== 'dir') return;
+        const base = f === 'newdir' ? 'Новая папка' : 'Новый файл.txt';
+        const name = uniqueName(dir, base);
+        dir.children[name] = f === 'newdir' ? {type: 'dir', children: {}} : {type: 'file', content: ''};
+        saveFS();
+        sel = name; renaming = name; renameIsNew = true;
+        render();
+      } else if(f === 'rename'){
+        if(sel){ renaming = sel; renameIsNew = false; render(); }
+      } else if(f === 'del'){
+        if(!sel) return;
+        const dir = getNode(cur);
+        const node = dir && dir.children[sel];
+        if(!node) return;
+        if(node.type === 'dir' && Object.keys(node.children).length){ toast('Папка не пуста — сначала удалите её содержимое'); return; }
+        const removed = sel;
+        delete dir.children[sel];
+        sel = null;
+        saveFS();
+        render();
+        toast(`Удалено: ${removed}`);
+      }
+      return;
+    }
+    const item = e.target.closest('.fitem');
+    if(item && !e.target.closest('.frename')){
+      if(renaming){ const inp = $('.frename', grid); commitRename(inp ? inp.value : ''); return; }
+      if(sel !== item.dataset.name){ sel = item.dataset.name; render(); }
+    }
+  });
+  grid.addEventListener('dblclick', e => {
+    const item = e.target.closest('.fitem');
+    if(!item || e.target.closest('.frename')) return;
+    openName(item.dataset.name);
+  });
+  grid.addEventListener('keydown', e => {
+    const inp = e.target.closest('.frename');
+    if(inp){
+      if(e.key === 'Enter'){ e.preventDefault(); commitRename(inp.value); }
+      else if(e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); renaming = null; renameIsNew = false; render(); }
+      return;
+    }
+    if(e.key === 'Enter' && sel){ openName(sel); }
+    else if(e.key === 'Delete' && sel){ const b = $('[data-f="del"]', rec.body); if(b) b.click(); }
+    else if(e.key === 'F2' && sel){ renaming = sel; renameIsNew = false; render(); }
+    else if(e.key === 'Backspace' && sel){ const b = $('[data-f="back"]', rec.body); if(b) b.click(); }
+  });
+  grid.addEventListener('focusout', e => {
+    if(e.target.classList && e.target.classList.contains('frename')){
+      const v = e.target.value;
+      setTimeout(() => { if(renaming) commitRename(v); }, 0);
+    }
+  });
+
+  if(args && args.path && getNode(args.path)){
+    cur = args.path; hist = [args.path]; histIdx = 0;
+  }
+  render();
+  rec.api = {open(a){ if(a && a.path && getNode(a.path)) go(a.path); }};
+}
+
+/* ============================================================
+   Терминал
+   ============================================================ */
+const HELP_TEXT = `<span class="t-ok">Команды Aster Shell</span>
+<span class="t-dir">ls</span> [путь]              содержимое папки
+<span class="t-dir">cd</span> [путь]              перейти в папку (.. — наверх, ~ — домой, - — назад)
+<span class="t-dir">pwd</span>                    текущий путь
+<span class="t-dir">cat</span> &lt;файл&gt;             показать файл
+<span class="t-dir">mkdir</span> &lt;имя&gt;            создать папку
+<span class="t-dir">touch</span> &lt;имя&gt;            создать пустой файл
+<span class="t-dir">echo</span> текст &gt; файл      записать текст в файл (&gt;&gt; — дописать)
+<span class="t-dir">rm</span> &lt;имя&gt;               удалить файл или пустую папку
+<span class="t-dir">open</span> &lt;прил.&gt;           files · notes · calc · settings · terminal
+<span class="t-dir">neofetch</span>               сводка о системе
+<span class="t-dir">theme</span> [light|dark]     тема оформления
+<span class="t-dir">accent</span> [blue|pink|orange]  акцентный цвет
+<span class="t-dir">wallpaper</span> [orbit|rule|eclipse]  обои
+<span class="t-dir">power</span> lock|restart|off сеанс
+<span class="t-dir">history</span> · <span class="t-dir">date</span> · <span class="t-dir">whoami</span> · <span class="t-dir">uname -a</span> · <span class="t-dir">clear</span>`;
+
+function tokenize(s){
+  const out = [];
+  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  let m;
+  while((m = re.exec(s))) out.push(m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3]);
+  return out;
+}
+function mountTerminal(rec){
+  rec.body.innerHTML = `
+    <div class="term">
+      <div class="term-out" id="termOut"></div>
+      <div class="term-line">
+        <span class="term-prompt-static" id="termPrompt"></span>
+        <input class="term-in" id="termIn" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Команда">
+      </div>
+    </div>`;
+  const out = $('#termOut', rec.body);
+  const inp = $('#termIn', rec.body);
+  const promptEl = $('#termPrompt', rec.body);
+  const termEl = $('.term', rec.body);
+  const HOME = '/home/max';
+  let cwd = HOME, prevCwd = null, hist = [], hi = 0;
+
+  const promptPath = () => cwd === HOME ? '~' : cwd.startsWith(HOME + '/') ? '~' + cwd.slice(HOME.length) : cwd;
+  const promptHTML = () => `<span class="t-p">max@aster<span class="t-dim">:</span>${esc(promptPath())}<span class="t-dim">$</span></span>`;
+  function setPrompt(){ promptEl.innerHTML = promptHTML(); }
+  function print(html, cls = ''){
+    const d = document.createElement('div');
+    d.className = 't-row' + (cls ? ' ' + cls : '');
+    d.innerHTML = html;
+    out.appendChild(d);
+    out.scrollTop = out.scrollHeight;
+  }
+  function err(t){ print(`<span class="t-err">${esc(t)}</span>`); }
+
+  const CMDS = {
+    help(){ print(HELP_TEXT); },
+    ls(args){
+      const target = args[0] ? normPath(cwd, args[0]) : cwd;
+      const node = getNode(target);
+      if(!node) return err(`ls: нет такого пути: ${args[0]}`);
+      if(node.type === 'file') return print(`<span class="t-file">${esc(basename(target))}</span>`);
+      const names = Object.keys(node.children).sort((a, b) => {
+        const A = node.children[a], B = node.children[b];
+        if((A.type === 'dir') !== (B.type === 'dir')) return A.type === 'dir' ? -1 : 1;
+        return a.localeCompare(b, 'ru');
+      });
+      if(!names.length) return print('<span class="t-dim">папка пуста</span>');
+      print(`<span class="t-ls">${names.map(n => node.children[n].type === 'dir'
+        ? `<span class="t-dir">${esc(n)}/</span>`
+        : `<span class="t-file">${esc(n)}</span>`).join('')}</span>`);
+    },
+    cd(args){
+      const a = args[0];
+      let target;
+      if(!a || a === '~') target = HOME;
+      else if(a === '-'){ if(!prevCwd) return err('cd: предыдущей папки нет'); target = prevCwd; }
+      else target = normPath(cwd, a);
+      const node = getNode(target);
+      if(!node) return err(`cd: нет такой папки: ${a}`);
+      if(node.type !== 'dir') return err(`cd: это не папка: ${a}`);
+      prevCwd = cwd; cwd = target; setPrompt();
+    },
+    pwd(){ print(esc(cwd)); },
+    cat(args){
+      if(!args[0]) return err('cat: укажите файл');
+      const node = getNode(normPath(cwd, args[0]));
+      if(!node) return err(`cat: нет такого файла: ${args[0]}`);
+      if(node.type === 'dir') return err(`cat: это папка: ${args[0]}`);
+      print(`<pre class="t-pre">${esc(node.content || '')}</pre>`);
+    },
+    mkdir(args){
+      if(!args[0]) return err('mkdir: укажите имя папки');
+      const p = normPath(cwd, args[0]);
+      const par = parentOf(p);
+      if(!par.dir || par.dir.type !== 'dir') return err(`mkdir: нет такой папки: ${args[0]}`);
+      if(par.dir.children[par.name]) return err(`mkdir: уже существует: ${args[0]}`);
+      par.dir.children[par.name] = {type: 'dir', children: {}};
+      saveFS();
+    },
+    touch(args){
+      if(!args[0]) return err('touch: укажите имя файла');
+      const p = normPath(cwd, args[0]);
+      const par = parentOf(p);
+      if(!par.dir || par.dir.type !== 'dir') return err(`touch: нет такой папки: ${args[0]}`);
+      const ex = par.dir.children[par.name];
+      if(ex && ex.type === 'dir') return err(`touch: это папка: ${args[0]}`);
+      if(!ex){ par.dir.children[par.name] = {type: 'file', content: ''}; saveFS(); }
+    },
+    rm(args){
+      if(!args[0]) return err('rm: укажите имя');
+      const p = normPath(cwd, args[0]);
+      if(p === HOME || p === '/') return err('rm: нельзя удалить системную папку');
+      if(cwd === p || cwd.startsWith(p + '/')) return err('rm: нельзя удалить папку, в которой вы находитесь');
+      const par = parentOf(p);
+      const node = par.dir && par.dir.children[par.name];
+      if(!node) return err(`rm: нет такого объекта: ${args[0]}`);
+      if(node.type === 'dir' && Object.keys(node.children).length) return err(`rm: папка не пуста: ${args[0]}`);
+      delete par.dir.children[par.name];
+      saveFS();
+    },
+    echo(args){ print(esc(args.join(' '))); },
+    clear(){ out.innerHTML = ''; },
+    whoami(){ print('max'); },
+    date(){ print(esc(new Date().toLocaleString('ru-RU', {weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'}))); },
+    uname(args){ print(args.includes('-a') ? 'Aster 0.1.0 «Печатный станок» x86_64 (HTML-прототип)' : 'Aster'); },
+    history(){ hist.forEach((h, i) => print(`<span class="t-dim">${String(i + 1).padStart(3, ' ')}</span>  ${esc(h)}`)); },
+    neofetch(){
+      const upMin = Math.max(1, Math.round((Date.now() - startTime) / 60000));
+      const s = state.settings;
+      const logo = [
+        '       \\   |   /       ',
+        '     ---   ✳   ---     ',
+        '       /   |   /       ',
+        '                        ',
+        '    aster · shell 0.1   ',
+      ].join('\n');
+      print(`<div class="t-fetch"><pre class="t-logo">${esc(logo)}</pre><div class="t-info"><b>max@aster</b><span class="t-dim">──────────────</span><span><span class="t-key">ОС</span>Aster OS 0.1 «Печатный станок»</span><span><span class="t-key">Оболочка</span>Aster Shell 0.1</span><span><span class="t-key">Ядро</span>Aster Kernel (в разработке)</span><span><span class="t-key">Сессия</span>HTML-прототип</span><span><span class="t-key">Тема</span>${s.theme === 'dark' ? 'тёмная' : 'светлая'} · ${esc(ACCENTS[s.accent].name.toLowerCase())}</span><span><span class="t-key">Обои</span>${esc(WALLPAPERS[s.wallpaper])}</span><span><span class="t-key">Аптайм</span>${upMin} мин</span></div></div>`);
+    },
+    open(args){
+      const map = {files: 'files', 'файлы': 'files', terminal: 'terminal', 'терминал': 'terminal', notes: 'notes', 'заметки': 'notes', calc: 'calc', 'калькулятор': 'calc', settings: 'settings', 'настройки': 'settings'};
+      const id = map[(args[0] || '').toLowerCase()];
+      if(!id) return err('open: приложения: files, terminal, notes, calc, settings');
+      openApp(id);
+    },
+    theme(args){
+      const v = (args[0] || '').toLowerCase();
+      if(!v){ print(`тема: ${state.settings.theme === 'dark' ? 'тёмная' : 'светлая'}`); return; }
+      if(v !== 'light' && v !== 'dark') return err('theme: light | dark');
+      setSettings({theme: v}, {toast: v === 'dark' ? 'Тема: тёмная' : 'Тема: светлая'});
+    },
+    accent(args){
+      const v = (args[0] || '').toLowerCase();
+      if(!v){ print(`акцент: ${ACCENTS[state.settings.accent].name.toLowerCase()}`); return; }
+      if(!ACCENTS[v]) return err('accent: blue | pink | orange');
+      setSettings({accent: v}, {toast: `Акцент: ${ACCENTS[v].name}`});
+    },
+    wallpaper(args){
+      const v = (args[0] || '').toLowerCase();
+      if(!v){ print(`обои: ${WALLPAPERS[state.settings.wallpaper]}`); return; }
+      if(!WALLPAPERS[v]) return err('wallpaper: orbit | rule | eclipse');
+      setSettings({wallpaper: v}, {toast: `Обои: ${WALLPAPERS[v]}`});
+    },
+    power(args){
+      const a = (args[0] || '').toLowerCase();
+      if(a === 'lock') lockScreen();
+      else if(a === 'restart' || a === 'reboot') reboot();
+      else if(a === 'off' || a === 'shutdown') powerOff();
+      else err('power: lock | restart | off');
+    },
+  };
+
+  function run(line){
+    const trimmed = line.trim();
+    if(!trimmed) return;
+    hist.push(trimmed);
+    hi = hist.length;
+    print(`${promptHTML()} <span class="t-cmd">${esc(trimmed)}</span>`, 'gap');
+    const redir = trimmed.match(/^echo\s+([\s\S]*?)\s*(>>?)\s*(\S+)\s*$/);
+    if(redir){
+      const text = redir[1].trim().replace(/^["']|["']$/g, '');
+      const target = normPath(cwd, redir[3]);
+      const par = parentOf(target);
+      if(!par.dir || par.dir.type !== 'dir') return err(`нет такой папки: ${redir[3]}`);
+      const ex = par.dir.children[par.name];
+      if(ex && ex.type === 'dir') return err(`это папка: ${redir[3]}`);
+      const prev = ex && ex.type === 'file' ? ex.content : '';
+      const sep = prev && !prev.endsWith('\n') ? '\n' : '';
+      par.dir.children[par.name] = {type: 'file', content: redir[2] === '>>' ? prev + sep + text + '\n' : text + '\n'};
+      saveFS();
+      return;
+    }
+    const parts = tokenize(trimmed);
+    const cmd = parts.shift();
+    const fn = CMDS[cmd];
+    if(!fn) return err(`${cmd}: команда не найдена. Наберите help.`);
+    fn(parts, trimmed);
+  }
+
+  function complete(){
+    const v = inp.value;
+    if(!v.trim()) return;
+    const trailing = /\s$/.test(v);
+    const tokens = v.trim().split(/\s+/);
+    const isCmd = tokens.length === 1 && !trailing;
+    const prefix = isCmd ? tokens[0] : (trailing ? '' : tokens[tokens.length - 1]);
+    let pool;
+    if(isCmd){
+      pool = Object.keys(CMDS);
+    } else {
+      const dir = getNode(cwd);
+      pool = dir && dir.type === 'dir'
+        ? Object.keys(dir.children).map(n => dir.children[n].type === 'dir' ? n + '/' : n)
+        : [];
+    }
+    const m = pool.filter(x => x.startsWith(prefix)).sort((a, b) => a.localeCompare(b, 'ru'));
+    if(!m.length) return;
+    if(m.length === 1){
+      if(isCmd) inp.value = m[0] + ' ';
+      else inp.value = (trailing ? v : v.slice(0, v.length - prefix.length)) + m[0] + (m[0].endsWith('/') ? '' : ' ');
+      return;
+    }
+    let cp = m[0];
+    for(const s of m){ while(!s.startsWith(cp)) cp = cp.slice(0, -1); }
+    inp.value = isCmd ? cp : (trailing ? v : v.slice(0, v.length - prefix.length)) + cp;
+    print(`<span class="t-dim">${m.map(esc).join('   ')}</span>`);
+  }
+
+  inp.addEventListener('keydown', e => {
+    if(e.key === 'Enter'){
+      const v = inp.value;
+      inp.value = '';
+      run(v);
+      out.scrollTop = out.scrollHeight;
+    } else if(e.key === 'ArrowUp'){
+      e.preventDefault();
+      if(hi > 0){ hi--; inp.value = hist[hi] || ''; setTimeout(() => { inp.selectionStart = inp.selectionEnd = inp.value.length; }); }
+    } else if(e.key === 'ArrowDown'){
+      e.preventDefault();
+      if(hi < hist.length){ hi++; inp.value = hist[hi] || ''; }
+    } else if(e.key === 'Tab'){
+      e.preventDefault();
+      complete();
+    } else if(e.key === 'l' && e.ctrlKey){
+      e.preventDefault();
+      out.innerHTML = '';
+    }
+  });
+  termEl.addEventListener('mouseup', () => {
+    if(!String(window.getSelection())) inp.focus();
+  });
+
+  setPrompt();
+  print('<span class="t-ok">Aster Shell 0.1</span> <span class="t-dim">·</span> введите <span class="t-dir">help</span>, чтобы увидеть команды');
+  setTimeout(() => inp.focus(), 30);
+  rec.api = {focus(){ inp.focus(); }};
+}
+
+/* ============================================================
+   Заметки
+   ============================================================ */
+const NOTES_KEY = 'aster.notes.v1';
+function defaultNotes(){
+  return [
+    {id: 'n1', body: 'Добро пожаловать в Aster\n\nЭто приложение «Заметки». Текст сохраняется в браузере автоматически.\n\nПопробуйте:\n  — создать заметку кнопкой «+»\n  — открыть файл из «Файлов» — он откроется здесь же\n  — удалить заметку кнопкой с корзиной', updated: Date.now()},
+    {id: 'n2', body: 'Идеи для следующих версий\n\n1. Свой загрузчик и ядро\n2. Драйверы клавиатуры, мыши и экрана\n3. Собственная файловая система AsterFS\n4. Перенос этого интерфейса на Aster Shell', updated: Date.now() - 86400000},
+  ];
+}
+let notes;
+try {
+  const saved = JSON.parse(localStorage.getItem(NOTES_KEY) || 'null');
+  notes = Array.isArray(saved) && saved.length ? saved.filter(n => n && typeof n.body === 'string') : defaultNotes();
+} catch (e) { notes = defaultNotes(); }
+function saveNotes(){
+  try { localStorage.setItem(NOTES_KEY, JSON.stringify(notes.filter(n => !n.file))); } catch (e) {}
+}
+function noteTitle(n){
+  const line = (n.body || '').split('\n').map(s => s.trim()).find(Boolean);
+  return ((line || 'Без названия').replace(/^#+\s*/, '') || 'Без названия').slice(0, 34);
+}
+function mountNotes(rec, args){
+  rec.body.innerHTML = `
+    <div class="notes">
+      <aside class="notes-side">
+        <div class="notes-head"><span>Заметки</span><button class="icon-btn" data-n="new" title="Новая заметка" aria-label="Новая заметка">${ICON.plus}</button></div>
+        <div class="notes-list" id="notesList"></div>
+      </aside>
+      <div class="notes-main">
+        <div class="notes-bar">
+          <span class="notes-title" id="notesTitle"></span>
+          <span class="notes-state" id="notesState"></span>
+          <button class="icon-btn" data-n="del" title="Удалить заметку" aria-label="Удалить заметку">${ICON.trash}</button>
+        </div>
+        <textarea class="notes-area" id="notesArea" spellcheck="false" placeholder="Начните печатать…"></textarea>
+      </div>
+    </div>`;
+  const listEl = $('#notesList', rec.body);
+  const area = $('#notesArea', rec.body);
+  const titleEl = $('#notesTitle', rec.body);
+  const stateEl = $('#notesState', rec.body);
+  let curId = null, saveTimer = null;
+
+  function fmtDate(ts){
+    const d = new Date(ts || Date.now());
+    const same = d.toDateString() === new Date().toDateString();
+    return same
+      ? d.toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'})
+      : d.toLocaleDateString('ru-RU', {day: 'numeric', month: 'short'});
+  }
+  function titleFor(n){
+    return n.file ? 'Файл · ' + n.file.replace('/home/max/', '~/') : noteTitle(n);
+  }
+  function renderList(){
+    listEl.innerHTML = notes.map(n => `<button class="note-item${n.id === curId ? ' active' : ''}" data-id="${esc(n.id)}"><b>${esc(noteTitle(n))}</b><small>${n.file ? esc(n.file.replace('/home/max/', '~/')) : 'заметка · ' + esc(fmtDate(n.updated))}</small></button>`).join('')
+      || '<div class="w-tip" style="padding:10px 8px">Пока нет заметок</div>';
+  }
+  function doSave(){
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    const n = notes.find(x => x.id === curId);
+    if(!n) return;
+    n.body = area.value;
+    n.updated = Date.now();
+    if(n.file){
+      const node = getNode(n.file);
+      if(node && node.type === 'file'){ node.content = n.body; saveFS(); }
+    } else {
+      saveNotes();
+    }
+    stateEl.textContent = 'сохранено';
+    stateEl.classList.remove('err');
+    titleEl.textContent = titleFor(n);
+    renderList();
+  }
+  function flushSave(){
+    if(saveTimer) doSave();
+  }
+  function select(id){
+    flushSave();
+    const n = notes.find(x => x.id === id);
+    if(!n){
+      curId = null;
+      area.value = '';
+      area.disabled = true;
+      titleEl.textContent = 'Нет заметки';
+      stateEl.textContent = '';
+      renderList();
+      return;
+    }
+    curId = id;
+    area.disabled = false;
+    area.value = n.body || '';
+    titleEl.textContent = titleFor(n);
+    stateEl.textContent = '';
+    stateEl.classList.remove('err');
+    renderList();
+  }
+  function openFile(path){
+    flushSave();
+    const node = getNode(path);
+    if(!node || node.type !== 'file'){ toast('Файл не найден'); return; }
+    const id = 'file:' + path;
+    let n = notes.find(x => x.id === id);
+    const fresh = node.content || '';
+    if(!n){ n = {id, file: path, body: fresh, updated: Date.now()}; notes.unshift(n); }
+    else if(n.body !== fresh){ n.body = fresh; }
+    select(id);
+  }
+
+  area.addEventListener('input', () => {
+    stateEl.textContent = 'сохраняю…';
+    stateEl.classList.remove('err');
+    const n = notes.find(x => x.id === curId);
+    if(n){ n.body = area.value; n.updated = Date.now(); }
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(doSave, 350);
+  });
+  listEl.addEventListener('click', e => {
+    const b = e.target.closest('.note-item');
+    if(b) select(b.dataset.id);
+  });
+  rec.body.addEventListener('click', e => {
+    const b = e.target.closest('[data-n]');
+    if(!b) return;
+    if(b.dataset.n === 'new'){
+      flushSave();
+      const n = {id: 'n' + Date.now().toString(36), body: '', updated: Date.now()};
+      notes.unshift(n);
+      saveNotes();
+      select(n.id);
+      area.focus();
+    } else if(b.dataset.n === 'del'){
+      if(!curId) return;
+      const i = notes.findIndex(x => x.id === curId);
+      if(i < 0) return;
+      clearTimeout(saveTimer); saveTimer = null;
+      notes.splice(i, 1);
+      saveNotes();
+      const next = notes[Math.min(i, notes.length - 1)];
+      if(next) select(next.id);
+      else select(null);
+    }
+  });
+
+  if(args && args.file) openFile(args.file);
+  else select(notes[0] ? notes[0].id : null);
+  rec.api = {open(a){ if(a && a.file) openFile(a.file); else area.focus(); }};
+}
+
+/* ============================================================
+   Калькулятор
+   ============================================================ */
+function mountCalc(rec){
+  const keys = [
+    ['C', 'fn', 'C'], ['back', 'fn', '⌫'], ['(', 'fn', '('], [')', 'fn', ')'],
+    ['7', '', '7'], ['8', '', '8'], ['9', '', '9'], ['÷', 'op', '÷'],
+    ['4', '', '4'], ['5', '', '5'], ['6', '', '6'], ['×', 'op', '×'],
+    ['1', '', '1'], ['2', '', '2'], ['3', '', '3'], ['−', 'op', '−'],
+    ['±', 'fn', '±'], ['0', '', '0'], ['.', '', '.'], ['+', 'op', '+'],
+    ['=', 'eq', '='],
+  ];
+  rec.body.innerHTML = `
+    <div class="calc" tabindex="0">
+      <div class="calc-screen"><div class="calc-expr" id="calcExpr"></div><div class="calc-out" id="calcOut">0</div></div>
+      <div class="calc-keys">
+        ${keys.map(([k, cls, label]) => `<button class="ck ${cls}" data-k="${esc(k)}"${k === 'back' ? ' aria-label="Стереть"' : ''}>${esc(label)}</button>`).join('')}
+      </div>
+    </div>`;
+  const exprEl = $('#calcExpr', rec.body);
+  const outEl = $('#calcOut', rec.body);
+  const calcEl = $('.calc', rec.body);
+  let expr = '', small = '', big = '0', justEq = false, error = false;
+
+  function toJS(s){
+    let e = s.replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-');
+    e = e.replace(/([*/])-(\d*\.?\d+)/g, '$1(-$2)');
+    const open = (e.match(/\(/g) || []).length;
+    const close = (e.match(/\)/g) || []).length;
+    if(open > close) e += ')'.repeat(open - close);
+    return e;
+  }
+  function safeEval(s){
+    if(!s) return null;
+    const e = toJS(s);
+    if(!/^[0-9+\-*/().\s]+$/.test(e)) return null;
+    try {
+      const v = Function('"use strict";return (' + e + ')')();
+      return typeof v === 'number' && isFinite(v) ? v : null;
+    } catch (err) { return null; }
+  }
+  function fmt(v){
+    if(!isFinite(v)) return 'ошибка';
+    if(v === 0) return '0';
+    if(Math.abs(v) >= 1e12 || Math.abs(v) < 1e-9) return v.toExponential(5).replace('-', '−');
+    return String(parseFloat(v.toPrecision(12))).replace('-', '−');
+  }
+  function paint(){
+    exprEl.textContent = small;
+    outEl.textContent = big;
+    outEl.classList.toggle('small', big.length > 9);
+  }
+  function live(){
+    if(!expr){ small = ''; big = '0'; error = false; return; }
+    small = expr;
+    const v = safeEval(expr);
+    big = v === null ? '…' : fmt(v);
+    error = false;
+  }
+  function press(k){
+    if(k === 'C'){ expr = ''; small = ''; big = '0'; justEq = false; error = false; paint(); return; }
+    if(error){
+      if(/[0-9.(]/.test(k) || k === 'back' || k === '±'){ expr = ''; big = '0'; error = false; justEq = false; }
+      else return;
+    }
+    if(k === 'back'){
+      justEq = false;
+      expr = expr.slice(0, -1);
+      live(); paint(); return;
+    }
+    if(k === '='){
+      if(!expr) return;
+      const v = safeEval(expr);
+      if(v === null){
+        if(expr.trim()){ small = expr; big = 'ошибка'; error = true; justEq = false; paint(); }
+        return;
+      }
+      small = expr + ' =';
+      big = fmt(v);
+      expr = big.replace('−', '-');
+      justEq = true;
+      error = false;
+      paint(); return;
+    }
+    if(k === '±'){
+      const m = expr.match(/(^|[+−×÷(])(\d*\.?\d+)$/);
+      if(m){
+        const idx = expr.length - m[2].length;
+        if(m[1] === '−') expr = expr.slice(0, idx - 1) + m[2];
+        else expr = expr.slice(0, idx) + '−' + m[2];
+      } else if(expr === ''){ expr = '−'; }
+      justEq = false;
+      live(); paint(); return;
+    }
+    const isDigit = /[0-9.]/.test(k);
+    if(justEq){
+      if(isDigit || k === '(') expr = '';
+      justEq = false;
+    }
+    if(k === '.'){
+      const lastNum = expr.split(/[+−×÷()]/).pop();
+      if(lastNum.includes('.')) return;
+      if(!lastNum) expr += '0';
+    }
+    if(/[+−×÷]/.test(k)){
+      if(/[+−×÷]$/.test(expr)){
+        if(k === '−' && /[×÷]$/.test(expr)){ /* 3×−5 разрешено */ }
+        else expr = expr.slice(0, -1);
+      }
+      if(!expr && k !== '−') return;
+    }
+    expr += k;
+    live(); paint();
+  }
+  rec.body.addEventListener('click', e => {
+    const b = e.target.closest('.ck');
+    if(b) press(b.dataset.k);
+  });
+  rec.el.addEventListener('keydown', e => {
+    if(e.target.closest('.ck') && (e.key === 'Enter' || e.key === ' ')) return;
+    if(e.target.closest('input,textarea')) return;
+    const map = {'Enter': '=', '=': '=', 'Backspace': 'back', 'Escape': 'C', 'Delete': 'C', 'x': '×', '*': '×', '/': '÷', '-': '−', '+': '+'};
+    let k = null;
+    if(/^[0-9.,()]$/.test(e.key)) k = e.key === ',' ? '.' : e.key;
+    else if(map[e.key] !== undefined) k = map[e.key];
+    if(k === null) return;
+    e.preventDefault();
+    press(k);
+  });
+  calcEl.addEventListener('pointerdown', () => setTimeout(() => calcEl.focus(), 0));
+  setTimeout(() => calcEl.focus(), 30);
+  rec.api = {focus(){ calcEl.focus(); }};
+}
+
+/* ============================================================
+   Настройки
+   ============================================================ */
+function mountSettings(rec){
+  let sec = 'look';
+  const SECTIONS = {look: {label: 'Оформление', icon: ICON.palette}, about: {label: 'О системе', icon: ICON.info}};
+
+  function lookHTML(s){
+    return `<div class="set-page">
+      <h2>Оформление</h2>
+      <p class="set-lead">Тема, акцент и обои применяются сразу и запоминаются на этом устройстве.</p>
+      <div class="set-field">
+        <div class="set-label">Тема</div>
+        <div class="opt-row">
+          <button class="opt-card${s.theme === 'light' ? ' sel' : ''}" data-group="theme" data-val="light"><span class="th th-light"><i></i></span><b>Светлая</b></button>
+          <button class="opt-card${s.theme === 'dark' ? ' sel' : ''}" data-group="theme" data-val="dark"><span class="th th-dark"><i></i></span><b>Тёмная</b></button>
+        </div>
+      </div>
+      <div class="set-field">
+        <div class="set-label">Акцент</div>
+        <div class="opt-row">
+          ${Object.entries(ACCENTS).map(([k, a]) => `<button class="swatch${s.accent === k ? ' sel' : ''}" data-group="accent" data-val="${k}"><i style="background:${a.light[0]}"></i><b>${a.name}</b></button>`).join('')}
+        </div>
+      </div>
+      <div class="set-field">
+        <div class="set-label">Обои</div>
+        <div class="opt-row">
+          ${Object.entries(WALLPAPERS).map(([k, label]) => `<button class="opt-card${s.wallpaper === k ? ' sel' : ''}" data-group="wallpaper" data-val="${k}"><span class="th th-wp-${k}"><i></i></span><b>${label}</b></button>`).join('')}
+        </div>
+      </div>
+    </div>`;
+  }
+  function aboutHTML(){
+    return `<div class="set-page">
+      <div class="about-hero"><div class="about-mark">${ICON.asterisk}</div><div><h2>Aster OS</h2><p>версия 0.1 «Печатный станок» · HTML-прототип оболочки</p></div></div>
+      <div class="about-grid">
+        <div><span>Оболочка</span><b>Aster Shell 0.2 + aster-sh — этап 6</b></div>
+        <div><span>Ядро</span><b>Aster Kernel 0.7 — этап 6</b></div>
+        <div><span>Загрузчик</span><b>Aster Boot 0.2 — готово</b></div>
+        <div><span>Пользователь</span><b>max1m</b></div>
+        <div><span>Экран</span><b>${innerWidth}×${innerHeight}</b></div>
+        <div><span>Сборка</span><b>14.12.2026</b></div>
+      </div>
+      <p class="set-lead">Интерфейс собран как единый HTML-файл: окна, лаунчер, док, файлы, терминал, заметки, калькулятор и настройки. Загрузчик, ядро, драйверы, AsterFS, графическая оболочка и пользовательское пространство уже работают в QEMU; этот HTML-файл остаётся визуальным прототипом оболочки.</p>
+      <div><button class="btn" data-reset>${ICON.restart}Сбросить оформление</button></div>
+    </div>`;
+  }
+  function render(){
+    rec.body.innerHTML = `
+      <div class="settings">
+        <aside class="set-side">
+          <div class="side-head">Настройки</div>
+          ${Object.entries(SECTIONS).map(([k, v]) => `<button class="side-item${sec === k ? ' active' : ''}" data-sec="${k}">${v.icon}<span>${v.label}</span></button>`).join('')}
+          <div class="set-side-foot">Aster OS 0.1</div>
+        </aside>
+        <div class="set-main">${sec === 'look' ? lookHTML(state.settings) : aboutHTML()}</div>
+      </div>`;
+  }
+  rec.body.addEventListener('click', e => {
+    const nav = e.target.closest('[data-sec]');
+    if(nav){ sec = nav.dataset.sec; render(); return; }
+    const opt = e.target.closest('[data-group]');
+    if(opt){
+      const g = opt.dataset.group, v = opt.dataset.val;
+      const labels = {
+        theme: {light: 'Тема: светлая', dark: 'Тема: тёмная'},
+        accent: {blue: 'Акцент: ультрамарин', pink: 'Акцент: малина', orange: 'Акцент: апельсин'},
+        wallpaper: {orbit: 'Обои: Орбита', rule: 'Обои: Линейка', eclipse: 'Обои: Затмение'},
+      };
+      setSettings({[g]: v}, {toast: labels[g][v]});
+      return;
+    }
+    if(e.target.closest('[data-reset]')){
+      setSettings({...DEFAULT_SETTINGS}, {toast: 'Оформление сброшено'});
+    }
+  });
+  render();
+  rec.api = {rerender(){ render(); }};
+}
+
+/* ============================================================
+   Реестр приложений
+   ============================================================ */
+const APPS = {
+  files:    {name: 'Файлы',        desc: 'Папки и документы',     color: '#3646E0', fg: '#FAFBF6', w: 820, h: 540, icon: ICON.files,    mount: mountFiles},
+  terminal: {name: 'Терминал',     desc: 'Командная строка',      color: '#14171F', fg: '#E9EDE3', w: 700, h: 450, icon: ICON.terminal, mount: mountTerminal},
+  notes:    {name: 'Заметки',      desc: 'Текст и списки',        color: '#F4B93E', fg: '#14171F', w: 740, h: 520, icon: ICON.notes,    mount: mountNotes},
+  calc:     {name: 'Калькулятор',  desc: 'Быстрый счёт',          color: '#E0366B', fg: '#FFF7F9', w: 350, h: 520, icon: ICON.calc,     mount: mountCalc},
+  settings: {name: 'Настройки',    desc: 'Тема и оформление',     color: '#1D9E8F', fg: '#F4FBF9', w: 800, h: 560, icon: ICON.settings, mount: mountSettings},
+};
+const EXTRA_APPS = {
+  welcome:  {name: 'Добро пожаловать', desc: '', color: '#F4B93E', fg: '#14171F', w: 640, h: 600, icon: ICON.asterisk, mount: mountWelcome},
+};
+const ALL_APPS = {...APPS, ...EXTRA_APPS};
+
+/* ============================================================
+   Док и лаунчер
+   ============================================================ */
+function buildDock(){
+  const dock = $('#dock');
+  dock.innerHTML = Object.keys(APPS).map(id => {
+    const a = APPS[id];
+    return `<button class="dock-item" data-app="${id}" style="background:${a.color};color:${a.fg}" aria-label="${a.name}">${a.icon}<span class="tip">${a.name}</span></button>`;
+  }).join('') + `<span class="dock-sep"></span><button class="dock-item dock-launch" id="dockLaunch" aria-label="Лаунчер">${ICON.asterisk}<span class="tip">Лаунчер · Ctrl+Space</span></button>`;
+}
+function bindDock(){
+  $('#dock').addEventListener('click', e => {
+    const b = e.target.closest('.dock-item');
+    if(!b) return;
+    if(b.id === 'dockLaunch'){ openLauncher(); return; }
+    const id = b.dataset.app;
+    const r = wins.get(id);
+    if(!r){ openApp(id); return; }
+    if(r.minimized){ r.minimized = false; r.el.style.display = ''; focusWin(id); return; }
+    if(activeId === id){ minimizeWin(r); return; }
+    focusWin(id);
+  });
+}
+
+let launchResults = [], launchIndex = 0;
+function tileHTML(id){
+  const a = APPS[id];
+  return `<button class="launch-tile" data-app="${id}"><span class="ico" style="background:${a.color};color:${a.fg}">${a.icon}</span><b>${a.name}</b><small>${a.desc}</small></button>`;
+}
+function markLaunch(){
+  const tiles = $$('#launcherGrid .launch-tile');
+  tiles.forEach((t, i) => t.classList.toggle('active', i === launchIndex));
+  const el = tiles[launchIndex];
+  if(el && el.scrollIntoView) el.scrollIntoView({block: 'nearest'});
+}
+function filterLauncher(q){
+  const ql = q.trim().toLowerCase();
+  launchResults = Object.keys(APPS).filter(id => {
+    const a = APPS[id];
+    return !ql || a.name.toLowerCase().includes(ql) || a.desc.toLowerCase().includes(ql) || id.includes(ql);
+  });
+  launchIndex = 0;
+  $('#launcherGrid').innerHTML = launchResults.length
+    ? launchResults.map(tileHTML).join('')
+    : '<div class="launcher-empty">Ничего не нашлось. Попробуйте «файлы», «терминал» или «настройки».</div>';
+  $('#launcherCount').textContent = launchResults.length ? `${launchResults.length} ${plural(launchResults.length, ['приложение', 'приложения', 'приложений'])}` : '';
+  markLaunch();
+}
+function openLauncher(){
+  closeMenus();
+  $('#launcher').hidden = false;
+  const inp = $('#launcherInput');
+  inp.value = '';
+  filterLauncher('');
+  setTimeout(() => inp.focus(), 20);
+}
+function closeLauncher(){ $('#launcher').hidden = true; }
+function launchApp(id){ closeLauncher(); openApp(id); }
+function bindLauncher(){
+  $('#launcherBtn').addEventListener('click', openLauncher);
+  $('#launcherInput').addEventListener('input', e => filterLauncher(e.target.value));
+  $('#launcherInput').addEventListener('keydown', e => {
+    if(e.key === 'Escape'){ closeLauncher(); }
+    else if(e.key === 'ArrowDown'){ e.preventDefault(); if(launchResults.length){ launchIndex = (launchIndex + 1) % launchResults.length; markLaunch(); } }
+    else if(e.key === 'ArrowUp'){ e.preventDefault(); if(launchResults.length){ launchIndex = (launchIndex - 1 + launchResults.length) % launchResults.length; markLaunch(); } }
+    else if(e.key === 'Enter'){ e.preventDefault(); if(launchResults[launchIndex]) launchApp(launchResults[launchIndex]); }
+  });
+  $('#launcherGrid').addEventListener('click', e => {
+    const t = e.target.closest('.launch-tile');
+    if(t) launchApp(t.dataset.app);
+  });
+  $('#launcher').addEventListener('pointerdown', e => { if(e.target.id === 'launcher') closeLauncher(); });
+}
+
+/* ============================================================
+   Верхняя панель, контекстное меню
+   ============================================================ */
+function bindTopbar(){
+  $('#themeBtn').addEventListener('click', () => {
+    const next = state.settings.theme === 'dark' ? 'light' : 'dark';
+    setSettings({theme: next}, {toast: next === 'dark' ? 'Тема: тёмная' : 'Тема: светлая'});
+  });
+  $('#powerBtn').addEventListener('click', e => {
+    e.stopPropagation();
+    const pm = $('#powerMenu');
+    if(!pm.hidden){ closeMenus(); return; }
+    const r = e.currentTarget.getBoundingClientRect();
+    showMenu(pm, r.right - 236, r.bottom + 8, [
+      {label: 'Заблокировать', icon: ICON.lock, action: lockScreen},
+      {label: 'Перезагрузить', icon: ICON.restart, action: reboot},
+      '-',
+      {label: 'Выключить', icon: ICON.power, danger: true, action: powerOff},
+    ]);
+  });
+}
+function bindGlobal(){
+  document.addEventListener('pointerdown', e => {
+    if(!e.target.closest('.menu') && !e.target.closest('#powerBtn')) closeMenus();
+  }, true);
+  $('#desktop').addEventListener('contextmenu', e => {
+    if(e.target.closest('#topbar, #dock, #launcher')) return;
+    if(e.target.closest('.win')){
+      if(!e.target.closest('input, textarea')) e.preventDefault();
+      return;
+    }
+    e.preventDefault();
+    if(e.target.closest('.menu')) return;
+    showMenu($('#contextMenu'), e.clientX, e.clientY, [
+      {label: 'Открыть терминал', icon: ICON.terminal, action: () => openApp('terminal')},
+      {label: 'Файлы', icon: ICON.files, action: () => openApp('files')},
+      '-',
+      {label: 'Сменить обои', icon: ICON.image, action: cycleWallpaper},
+      {label: 'Настройки оформления', icon: ICON.settings, action: () => openApp('settings')},
+      '-',
+      {label: 'Лаунчер', icon: ICON.asterisk, action: openLauncher},
+    ]);
+  });
+  document.addEventListener('keydown', e => {
+    if(e.key === 'Escape'){
+      if(!$('#launcher').hidden){ closeLauncher(); return; }
+      closeMenus();
+      return;
+    }
+    if(e.ctrlKey && e.code === 'Space'){
+      const busy = !$('#boot').hidden || !$('#lock').hidden || !$('#shutdown').hidden;
+      if(busy) return;
+      e.preventDefault();
+      if($('#launcher').hidden) openLauncher(); else closeLauncher();
+    }
+  });
+}
+
+/* ============================================================
+   Загрузка, блокировка, выключение
+   ============================================================ */
+async function runBoot(){
+  const boot = $('#boot'), log = $('#bootLog'), bar = $('#bootBar');
+  boot.hidden = false;
+  boot.classList.remove('leaving');
+  log.innerHTML = '';
+  bar.style.width = '0%';
+  const lines = ['aster: загрузка ядра…', 'монтирование /home…', 'запуск службы печати…', 'запуск графической оболочки…'];
+  if(reducedMotion()){
+    log.innerHTML = lines.map(l => `<div>${l}</div>`).join('');
+    bar.style.width = '100%';
+    await sleep(260);
+  } else {
+    for(let i = 0; i < lines.length; i++){
+      const d = document.createElement('div');
+      d.textContent = lines[i];
+      log.appendChild(d);
+      bar.style.width = Math.round(((i + 1) / lines.length) * 88) + '%';
+      await sleep(i === 0 ? 650 : 430);
+    }
+    bar.style.width = '100%';
+    await sleep(320);
+  }
+  boot.classList.add('leaving');
+  await sleep(reducedMotion() ? 0 : 350);
+  boot.hidden = true;
+  boot.classList.remove('leaving');
+}
+function showLock(){
+  const lock = $('#lock');
+  lock.classList.remove('leaving');
+  lock.hidden = false;
+  $('#lockPass').value = '';
+  tickClock();
+  setTimeout(() => { try { $('#lockPass').focus({preventScroll: true}); } catch (e) { $('#lockPass').focus(); } }, 60);
+}
+async function bootFlow(){
+  $('#lock').hidden = true;
+  $('#shutdown').hidden = true;
+  $('#desktop').setAttribute('inert', '');
+  unlocked = false;
+  closeMenus();
+  closeLauncher();
+  await runBoot();
+  showLock();
+}
+function unlock(){
+  const lock = $('#lock');
+  if(lock.hidden || lock.classList.contains('leaving')) return;
+  lock.classList.add('leaving');
+  setTimeout(() => {
+    lock.hidden = true;
+    lock.classList.remove('leaving');
+    unlocked = true;
+    $('#desktop').removeAttribute('inert');
+    if(!welcomed){ welcomed = true; openApp('welcome'); }
+  }, reducedMotion() ? 0 : 300);
+}
+function lockScreen(){
+  closeMenus();
+  closeLauncher();
+  $('#desktop').setAttribute('inert', '');
+  unlocked = false;
+  showLock();
+}
+function powerOff(){
+  closeMenus();
+  closeLauncher();
+  $('#lock').hidden = true;
+  $('#shutdown').hidden = false;
+  $('#desktop').setAttribute('inert', '');
+  unlocked = false;
+}
+function reboot(){ closeMenus(); closeLauncher(); bootFlow(); }
+
+/* ============================================================
+   Запуск
+   ============================================================ */
+function boot(){
+  $('#launcherBtn').innerHTML = ICON.asterisk;
+  $('.ic-sun').innerHTML = ICON.sun;
+  $('.ic-moon').innerHTML = ICON.moon;
+  $('#powerBtn').innerHTML = ICON.power;
+  $('#lockMark').innerHTML = ICON.asterisk;
+  $('#lockAvatar').innerHTML = ICON.asterisk;
+  $('#bootMark').innerHTML = ICON.asterisk;
+  $('#sdIcon').innerHTML = ICON.power;
+
+  loadSettings();
+  applySettings();
+  buildDock();
+  bindDock();
+  bindLauncher();
+  bindTopbar();
+  bindGlobal();
+  $('#loginForm').addEventListener('submit', e => { e.preventDefault(); unlock(); });
+  $('#powerOnBtn').addEventListener('click', () => { $('#shutdown').hidden = true; bootFlow(); });
+
+  tickClock();
+  setInterval(tickClock, 1000);
+  bootFlow();
+}
+boot();
+})();
+</script>
+</body>
+</html>

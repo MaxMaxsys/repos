@@ -1,0 +1,11 @@
+[package]
+name = "aster-init"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "aster-init"
+path = "src/main.rs"
+
+[dependencies]
+aster-boot-info = { path = "../../crates/aster-boot-info" }

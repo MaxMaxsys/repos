@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/aster-boot-info",
+    "crates/aster-console",
+    "crates/aster-fs",
+    "boot/stage1",
+    "boot/stage2",
+    "kernel/aster-kernel",
+    "user/aster-init",
+    "user/aster-hello",
+    "user/aster-sh",
+]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+strip = true
+overflow-checks = false
